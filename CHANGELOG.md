@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-02
+
 ### Added
 
 - A step type can declare the time it holds a run until with `holds_until`, and `run.held_until` reads that time from whatever step type the run is stopped at, with the Wait step declaring it as before.

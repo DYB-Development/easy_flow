@@ -30,6 +30,16 @@ module EasyFlow
       assert_empty @told
     end
 
+    test "a run held until a time advances as before when the host app sets no hook" do
+      EasyFlow.on_held = nil
+      run = run_waiting_half_an_hour
+      travel_to(Time.zone.local(2026, 10, 12, 9, 0)) { run.record("a", "x") }
+
+      travel_to(Time.zone.local(2026, 10, 12, 9, 10)) { run.advance }
+
+      assert_equal "hold", run.next_step(run.recorded).id
+    end
+
     private
 
     def run_waiting_half_an_hour

@@ -9,6 +9,7 @@ install:
   - EasyFlow.file_store
   - EasyFlow.picture_store
   - EasyFlow.data_source
+  - EasyFlow.on_held
   - EasyFlow.check
   - /manage/flows
 
@@ -17,6 +18,7 @@ develop:
   - EasyFlow.step
   - labels_answer_by
   - outputs_named_by
+  - holds_until
   - EasyFlow::Inputs
   - host.allowed_answers=
   - EasyFlow::FlowsController

@@ -63,10 +63,7 @@ module EasyFlow
     def held_until
       stopped_at = next_step(recorded) or return
       node = digest.step(stopped_at.id)
-      times = CompletedAt.latest(completed_at)
-      return Wait.held_until(node, times) if stopped_at.type == "wait"
-
-      EasyFlow.registry.fetch(stopped_at.type).held_until(node, recorded.transform_keys(&:to_s), times)
+      EasyFlow.registry.fetch(stopped_at.type).held_until(node, recorded.transform_keys(&:to_s), CompletedAt.latest(completed_at))
     end
 
     def waiting_on

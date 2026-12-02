@@ -12,7 +12,7 @@ module EasyFlow
 
     def initialize(id:, step_name:, settings:, awaits_input:, behaviour:, routing:,
       ends_here: false, begins_here: false, starts_a_flow: false, plays_the_picked_flow: false, holds_steps: false, repeats_held_steps_for: nil, flow_chooser: nil, run_chooser: nil, display: nil, drawn_by: nil,
-      naming_field: nil, naming: nil, summarizing: nil, details: [], linking: nil, outputs: [], outputs_named_by: nil, answer_check: nil, answer_labelling: nil, readiness: nil, return_rule: nil, unsaved_refusal: nil)
+      naming_field: nil, naming: nil, summarizing: nil, details: [], linking: nil, outputs: [], outputs_named_by: nil, answer_check: nil, answer_labelling: nil, readiness: nil, hold: nil, return_rule: nil, unsaved_refusal: nil)
       @id = id
       @step_name = step_name
       @settings = settings
@@ -39,6 +39,7 @@ module EasyFlow
       @answer_check = answer_check
       @answer_labelling = answer_labelling
       @readiness = readiness
+      @hold = hold
       @return_rule = return_rule
       @unsaved_refusal = unsaved_refusal
     end
@@ -73,6 +74,10 @@ module EasyFlow
 
     def ready?(node, state, times = {})
       @readiness.call(node, state, times)
+    end
+
+    def held_until(node, state, times = {})
+      @hold&.call(node, state, times)
     end
 
     def comes_back?(node, state)

@@ -550,6 +550,12 @@ module EasyFlow
       assert step_type.ready?(Node.new(id: "h", type: "hold", config: {}), {}, { "a" => Time.current })
     end
 
+    test "says the time a step type declares it holds a run until" do
+      step_type = StepType.define(:hold) { holds_until { |_node, _state, times| times["a"] + 1.hour } }
+
+      assert_equal Time.zone.local(2026, 10, 12, 10, 0), step_type.held_until(Node.new(id: "h", type: "hold", config: {}), {}, { "a" => Time.zone.local(2026, 10, 12, 9, 0) })
+    end
+
     test "keeps the options a select inside a list's entries offers" do
       step_type = StepType.define(:joined) { setting(:rows, type: :list) { setting :comparison, type: :select, options: [ "more than", "less than" ] } }
 

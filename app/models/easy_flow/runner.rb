@@ -35,6 +35,12 @@ module EasyFlow
       waiting = @digest.next_step(named(progress.recorded), named(progress.completed_at))
       progress.start_inner(waiting) if waiting && starts_a_flow?(waiting)
       progress.ended unless waiting
+      tell_held(progress.run)
+    end
+
+    def tell_held(run)
+      held = run&.held_until
+      EasyFlow.on_held&.call(run, held) if held
     end
 
     def unsaved_refusal(state, times: {})

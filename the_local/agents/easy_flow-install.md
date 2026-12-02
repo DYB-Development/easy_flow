@@ -1,6 +1,6 @@
 ---
 name: easy_flow-install
-description: Use to hook easy_flow into a project — copying and running its migrations, mounting the engine for each host, setting the controller it inherits from, declaring hosts with their layouts, access methods, the record that owns their flows and the step types each offers, choosing the default step drawing, setting the file store that keeps files visitors upload, turning on optional checks, setting the time zone Wait steps and step completion times are read in, giving the app a job queue that moves a run on once the flow its Flow step, or its own step type that starts a flow, started ends, and reaching the admin pages.
+description: Use to hook easy_flow into a project — copying and running its migrations, mounting the engine for each host, setting the controller it inherits from, declaring hosts with their layouts, access methods, the record that owns their flows and the step types each offers, choosing the default step drawing, setting the file store that keeps files visitors upload, turning on optional checks, setting the time zone Wait steps and step completion times are read in, giving the app a job queue that moves a run on once the flow its Flow step, or its own step type that starts a flow, started ends, setting what the app is told when a saved run is held until a time, and reaching the admin pages.
 tools: Bash, Read, Edit
 scope: guided flows — versioned documents of steps and the connections between them, drawn on a canvas by an admin and run by a visitor one step at a time, with step types the host registers
 ---
@@ -21,6 +21,7 @@ A Rails engine for flows an admin draws on a canvas and a visitor runs one step 
 - `EasyFlow.file_store` — the object that keeps a file a visitor uploads at a File upload step and names it again later. Defaults to none, and with none set an uploaded file is refused with `EasyFlow::NoFileStore`.
 - `EasyFlow.picture_store` — the object that keeps a picture an admin adds to a question step on the canvas, for the flow it belongs to, and gives the address the picture is loaded from. Defaults to none, and with none set an admin who chooses a picture is told pictures cannot be added yet.
 - `EasyFlow.data_source` — the object that says what Read data and Write data steps can read and write, and carries each one out. Defaults to none, and with none set those steps offer no choices.
+- `EasyFlow.on_held` — a callable the engine calls with a saved run and the time it is held until, each time moving that run on leaves it stopped at a Wait step or at a step type of the app's own that declares a time it holds a run until. Defaults to none, and with none set nothing is called.
 - `EasyFlow.check` — turns on an optional flow check: `:unrouted_value`, `:unfollowed_path` or `:dead_end`.
 - `/manage/flows` — the admin pages, under each mount path, where flows are listed, created, drawn on the canvas, previewed and published.
 
@@ -127,7 +128,19 @@ A Rails engine for flows an admin draws on a canvas and a visitor runs one step 
 12. Leave `EasyFlow.check` out unless the developer asks for it. The engine already turns on `:unrouted_value`, `:unfollowed_path` and `:dead_end` at boot. Any other name raises `EasyFlow::UnknownCheck` when the app boots.
 13. Check that the app loads Active Job (`require "rails/all"` or `require "active_job/railtie"` in `config/application.rb`) and has a queue adapter that runs jobs from the `default` queue. When a run started by a Flow step, or by a step type of the app's own that starts another flow, ends, the engine records its output in the run it was started from and queues a job on `default` that moves that run on. If no adapter runs that queue, the run that holds the step stays at it until its visitor next loads its page. If `config.active_job.queue_adapter` is not set for an environment, ask the developer which adapter to use there.
 14. Check `config.time_zone` in `config/application.rb`. A Wait step's time of day and date, and the "Hour completed" and "Weekday completed" outputs every completed step offers, are read in that zone, and with none set it is UTC. If it is not set, ask the developer which zone the app's admins mean when they write a time.
-15. Start the server and open `<mount path>/manage/flows` for each host.
+15. Ask the developer whether a saved run held at a Wait step, or at a step type of the app's own that declares a time it holds a run until, should move on when its time comes with no visitor present. Without that, it moves on only when its visitor next loads its page. If it should, set a callable in the initializer that starts a job of the app's own at that time:
+
+    ```ruby
+    EasyFlow.on_held = ->(run, time) { AdvanceHeldRunJob.set(wait_until: time).perform_later(run) }
+    ```
+
+    - The callable is called with the run and the time it is held until. A Wait step's time is read in the zone from step 14.
+    - It is called every time moving a saved run on leaves the run held, which includes each load of the visitor's page while the run waits. The same run is passed again with the same time, so the job it starts must do nothing when the run has already moved on, and starting it twice must be safe.
+    - It is not called for a run the engine does not save, in a flow whose "What this keeps of a run" detail is "Nothing" or "The whole run once it finishes", for a run that has ended, or for a run stopped at a step that holds it until no time.
+    - It runs inside the request or the job that moved the run on, so slow work belongs in the job it starts, and an error it raises is raised there.
+    - The job needs the Active Job adapter from step 13 to run jobs at a set time. How the job moves the run on belongs to the `easy_flow-develop` local.
+    - Ask the developer whether the app already has a job that moves a run on, and point the callable at it. Do not write the job's logic.
+16. Start the server and open `<mount path>/manage/flows` for each host.
 
 ## Conventions
 
@@ -176,7 +189,8 @@ A Rails engine for flows an admin draws on a canvas and a visitor runs one step 
 - After install, check that a Compare step, a Compare two values step, or a comparison of an All of or Any of step, once its earlier step is picked, offers "Hour completed", "Weekday completed" and "Minutes since 1970 when completed" beside that step's own outputs. They need no setting in the initializer.
 - After install, check that a Wait step placed on the canvas asks for the earlier step it counts from, minutes after it, a time of day as HH:MM and a date as YYYY-MM-DD. It needs no migration beyond the one that keeps each step's completion time with its value and no setting in the initializer beyond being listed in a host's `offers` when that host sets `offers`.
 - After filling in a Wait step, check its name on the canvas. With a date set it is named by the date alone, and the run waits until that date. Otherwise, with a time of day set, it is named by that time followed by "after" and the step it counts from, and the run waits until that time of day first comes after the step was answered. Otherwise it is named by the minutes, as "1 minute after" or "<n> minutes after" followed by the step it counts from, and the run waits that many minutes past the answer. With none of the three set it has no name of its own, and a visitor held at it sees "Waiting for Wait."
-- The engine queues no job for a Wait step. After publishing a flow with a Wait step, check that a visitor held at it sees "Waiting for" followed by the step's name, and that a stored run moves on when the visitor's page is loaded after its time has come. Moving a run on with no visitor present belongs to the `easy_flow-develop` local.
+- The engine queues no job for a Wait step. After publishing a flow with a Wait step, check that a visitor held at it sees "Waiting for" followed by the step's name, and that a stored run moves on when the visitor's page is loaded after its time has come. To move it on with no visitor present, set `EasyFlow.on_held` as in step 15.
+- After setting `EasyFlow.on_held`, publish a flow set to save each step with a Wait step counting a few minutes from a question, walk a run to the Wait step, and check that the callable is called with that run and the time the Wait step names. Then check that the job it started moves the run past the Wait step once that time has come, with no visitor loading the page.
 - After publishing a flow with a Wait step whose "What this keeps of a run" detail is "Nothing" or "The whole run once it finishes", check that a visitor held at it sees a "Check again" button, and that pressing it after the time has come carries their answers and completion times forward and moves them past the Wait step.
 - After setting `EasyFlow.data_source`, check that a Read data step on the canvas offers the object's `reads` and a Write data step offers its `writes`. Publish a flow set to save each step, connect each step's `passed` and `failed` connections, and check a run follows `passed` when `carry_out` answers and `failed` when it raises.
 - After setting `EasyFlow.file_store`, publish a flow with a File upload step whose "What this keeps of a run" detail is "Every answer as it is given", upload a file as a visitor, and check that the completion page shows the name the store gives it.

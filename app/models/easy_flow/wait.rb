@@ -13,6 +13,7 @@ module EasyFlow
     summarizes_by { |node| Wait.summarized(node.config) }
 
     waits_until { |node, _state, times| Wait.held_until(node, times)&.then { |held| held <= Time.current } || false }
+    holds_until { |node, _state, times| Wait.held_until(node, times) }
 
     def self.named(config)
       return config["date"] if config["date"].present?

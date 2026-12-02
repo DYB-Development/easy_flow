@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- A step type can declare the time it holds a run until with `holds_until`, and `run.held_until` reads that time from whatever step type the run is stopped at, with the Wait step declaring it as before.
+- `EasyFlow.on_held` is called with the run and the time whenever an advance leaves a saved run held until a time.
+
 ## [0.55.0] - 2026-11-19
 
 ### Added

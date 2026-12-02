@@ -162,6 +162,16 @@ module EasyFlow
       assert_equal Time.zone.local(2026, 10, 12, 9, 30), response.held_until
     end
 
+    test "says the time a host step type declares it is holding the run until" do
+      EasyFlow.step(:remind_later) { waits_until { |_node, _state| false }; holds_until { |_node, _state, times| times["a"] + 2.hours } }
+      response = Run.start(published("reminding",
+        nodes: [ { "id" => "start", "type" => "start" }, { "id" => "a", "type" => "question", "text" => "A", "options" => [ "x" ] }, { "id" => "remind", "type" => "remind_later" } ],
+        edges: [ { "from" => "start", "to" => "a" }, { "from" => "a", "to" => "remind" } ]))
+      travel_to(Time.zone.local(2026, 10, 12, 9, 0)) { response.record("a", "x") }
+
+      assert_equal Time.zone.local(2026, 10, 12, 11, 0), response.held_until
+    end
+
     def run_routing_to_an_end
       flow = Definition.create!(host: "dummy", slug: "finishing")
       flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "finishing", "entry" => "a",

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- A flow's versions are kept in the shared lineage gem's versions table instead of easy_flow's own, and a migration moves every existing version there with its number, status, recorded changes and public code, and points each run at its moved version.
+- easy_flow now depends on lineage, so a host app copies lineage's migrations with `bin/rails lineage_engine:install:migrations` before running easy_flow's new migration.
+
 ## [0.56.0] - 2026-12-02
 
 ### Added

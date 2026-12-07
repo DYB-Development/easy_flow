@@ -1,0 +1,34 @@
+require "test_helper"
+require "open3"
+
+module EasyFlow
+  class MoveEasyFlowVersionsOntoLineageTest < ActiveSupport::TestCase
+    MIGRATE_A_FLOW_WITH_VERSIONS = <<~RUBY
+      require "bundler/setup"
+      require "tmpdir"
+      ENV["RAILS_ENV"] = "test"
+      require "./test/dummy/config/environment"
+
+      Dir.mktmpdir do |dir|
+        ActiveRecord::Base.establish_connection(adapter: "sqlite3", database: File.join(dir, "moved.sqlite3"))
+        ActiveRecord::Migration.verbose = false
+        connection = ActiveRecord::Base.connection
+        migrations = ActiveRecord::MigrationContext.new([ "db/migrate", Lineage::Engine.root.join("db/migrate").to_s ])
+        migrations.migrate(20261203224123)
+        connection.execute("INSERT INTO easy_flow_definitions (host, public_code, created_at, updated_at) VALUES ('dummy', 'flow', '2026-11-04', '2026-11-04')")
+        connection.execute(%q(INSERT INTO easy_flow_versions (flow_id, number, definition, changes_captured, status, public_code, created_at) SELECT id, 1, '{"slug":"demo"}', '[{"action":"added"}]', 'superseded', 'one', '2026-11-04' FROM easy_flow_definitions))
+        connection.execute(%q(INSERT INTO easy_flow_versions (flow_id, number, definition, changes_captured, status, public_code, created_at) SELECT id, 2, '{"slug":"demo"}', '[]', 'live', 'two', '2026-11-05' FROM easy_flow_definitions))
+        migrations.migrate
+        puts connection.select_rows("SELECT number, status, document, public_code FROM lineage_versions ORDER BY number").to_json
+      end
+    RUBY
+
+    test "a flow's versions are still there after the upgrade, with their numbers, statuses, changes and codes" do
+      output, = Open3.capture2e(RbConfig.ruby, "-e", MIGRATE_A_FLOW_WITH_VERSIONS, chdir: Engine.root.to_s)
+
+      assert_equal [ [ 1, "superseded", { "definition" => { "slug" => "demo" }, "changes" => [ { "action" => "added" } ] }, "one" ],
+        [ 2, "live", { "definition" => { "slug" => "demo" }, "changes" => [] }, "two" ] ],
+        JSON.parse(output.strip).map { |number, status, document, code| [ number, status, JSON.parse(document), code ] }
+    end
+  end
+end

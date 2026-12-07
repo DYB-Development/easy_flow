@@ -20,7 +20,7 @@ module EasyFlow
     # Declared before :definition_versions so runs clear first, otherwise
     # destroying a flow trips the runs -> definition_versions FK.
     has_many :runs, class_name: "EasyFlow::Run", foreign_key: :flow_id, dependent: :destroy
-    has_many :definition_versions, class_name: "EasyFlow::Version", foreign_key: :flow_id, dependent: :destroy
+    has_many :definition_versions, class_name: "EasyFlow::Version", foreign_key: :record_id, inverse_of: :flow, dependent: :destroy
 
     def self.upsert_definition(definition, host:)
       find_or_initialize_by(host: host, owner: nil, slug: definition["slug"]).tap do |flow|

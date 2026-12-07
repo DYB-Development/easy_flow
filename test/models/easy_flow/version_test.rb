@@ -2,6 +2,14 @@ require "test_helper"
 
 module EasyFlow
   class VersionTest < ActiveSupport::TestCase
+    test "a flow's saved version is kept in lineage's versions table" do
+      flow = Definition.create!(host: "dummy", slug: "demo")
+
+      version = flow.definition_versions.create!(number: 1, definition: { "slug" => "demo" })
+
+      assert_equal [ [ "EasyFlow::Definition", flow.id, 1 ] ], Lineage::Version.where(id: version.id).pluck(:record_type, :record_id, :number)
+    end
+
     test "is invalid when the flow already has that version number" do
       flow = Definition.create!(host: "dummy", slug: "demo")
       flow.definition_versions.create!(number: 1, definition: { "slug" => "demo" })

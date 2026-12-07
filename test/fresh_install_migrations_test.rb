@@ -11,7 +11,7 @@ class FreshInstallMigrationsTest < ActiveSupport::TestCase
     Dir.mktmpdir do |dir|
       ActiveRecord::Base.establish_connection(adapter: "sqlite3", database: File.join(dir, "fresh.sqlite3"))
       ActiveRecord::Migration.verbose = false
-      ActiveRecord::MigrationContext.new("db/migrate").migrate
+      ActiveRecord::MigrationContext.new([ "db/migrate", Lineage::Engine.root.join("db/migrate").to_s ]).migrate
     end
   RUBY
 

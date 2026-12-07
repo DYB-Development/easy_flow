@@ -39,6 +39,7 @@ module EasyFlow
         connection.execute(%q(INSERT INTO easy_flow_versions (flow_id, number, definition, changes_captured, status, public_code, created_at) SELECT id, 1, '{"slug":"demo"}', '[{"action":"added"}]', 'superseded', 'one', '2026-11-04' FROM easy_flow_definitions))
         connection.execute(%q(INSERT INTO easy_flow_versions (flow_id, number, definition, changes_captured, status, public_code, created_at) SELECT id, 2, '{"slug":"demo"}', '[]', 'live', 'two', '2026-11-05' FROM easy_flow_definitions))
         connection.execute("INSERT INTO easy_flow_runs (flow_id, definition_version_id, public_code, created_at, updated_at) SELECT flow_id, id, 'run', '2026-11-05', '2026-11-05' FROM easy_flow_versions WHERE number = 1")
+        connection.execute("INSERT INTO lineage_versions (record_type, record_id, public_code, number, document, shape, status, created_at, updated_at) VALUES ('Article', 1, 'taken', 1, '{}', 1, 'live', '2026-11-01', '2026-11-01')")
         migrations.migrate
         puts connection.select_value("SELECT lineage_versions.public_code FROM easy_flow_runs JOIN lineage_versions ON lineage_versions.id = easy_flow_runs.definition_version_id")
       end

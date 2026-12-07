@@ -1,26 +1,39 @@
 module EasyFlow
-  class Version < ApplicationRecord
-    self.table_name = "easy_flow_versions"
+  class Version < Lineage::Version
+    default_scope { where(record_type: "EasyFlow::Definition") }
 
-    has_public_code
+    belongs_to :flow, class_name: "EasyFlow::Definition", foreign_key: :record_id
 
-    enum :status, { draft: "draft", live: "live", superseded: "superseded",
-                    retired: "retired", withdrawn: "withdrawn" }
+    alias_attribute :flow_id, :record_id
 
-    belongs_to :flow, class_name: "EasyFlow::Definition"
+    validates :number, uniqueness: { scope: :record_id }
 
-    validates :number, uniqueness: { scope: :flow_id }
+    before_validation { self.record_type = "EasyFlow::Definition" }
 
-    def out_of_service?
-      retired? || withdrawn?
+    def flow=(flow)
+      self.record = flow
+    end
+
+    def definition
+      document["definition"]
+    end
+
+    def definition=(definition)
+      self.document = document.merge("definition" => definition)
+    end
+
+    def changes_captured
+      document["changes"]
+    end
+
+    def changes_captured=(changes)
+      self.document = document.merge("changes" => changes)
     end
 
     def changes
       changes_captured.to_a
     end
 
-    FROZEN = %w[definition number flow_id changes_captured].freeze
-
-    before_update { raise ActiveRecord::ReadOnlyRecord if changed.intersect?(FROZEN) }
+    before_update { raise ActiveRecord::ReadOnlyRecord if changed.intersect?(%w[document number record_id]) }
   end
 end

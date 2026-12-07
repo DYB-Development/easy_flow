@@ -14,7 +14,7 @@ module EasyFlow
         ActiveRecord::Base.establish_connection(adapter: "sqlite3", database: File.join(dir, "cascade.sqlite3"))
         ActiveRecord::Migration.verbose = false
         connection = ActiveRecord::Base.connection
-        migrations = ActiveRecord::MigrationContext.new("db/migrate")
+        migrations = ActiveRecord::MigrationContext.new([ "db/migrate", Lineage::Engine.root.join("db/migrate").to_s ])
         migrations.migrate(20261012210100)
         connection.create_table(:flow_summaries) { |t| t.references :flow, foreign_key: { to_table: :easy_flow_definitions, on_delete: :cascade } }
         connection.execute("INSERT INTO easy_flow_definitions (host, public_code, created_at, updated_at) VALUES ('dummy', 'code', '2026-11-04', '2026-11-04')")

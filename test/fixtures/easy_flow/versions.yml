@@ -3,10 +3,11 @@ _fixture:
 
 db_guide_v1:
   public_code: <%= PublicCode.generate %>
-  flow: db_guide
+  record: db_guide (EasyFlow::Definition)
   number: 1
   status: live
-  definition:
+  document:
+   definition:
     slug: db-guide
     headline: A flow defined in the database
     nodes:

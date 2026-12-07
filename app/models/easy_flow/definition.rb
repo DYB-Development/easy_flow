@@ -22,6 +22,10 @@ module EasyFlow
     has_many :runs, class_name: "EasyFlow::Run", foreign_key: :flow_id, dependent: :destroy
     has_many :definition_versions, class_name: "EasyFlow::Version", foreign_key: :record_id, inverse_of: :flow, dependent: :destroy
 
+    include Lineage::Versioned
+
+    versioned accounts: false, stale_drafts: :allowed
+
     def self.upsert_definition(definition, host:)
       find_or_initialize_by(host: host, owner: nil, slug: definition["slug"]).tap do |flow|
         flow.save!
@@ -41,9 +45,10 @@ module EasyFlow
       @edit_history ||= EditHistory.new(self)
     end
 
-    def publish
-      create_version
+    def publish(version = nil)
+      return super if version
 
+      create_version
       publish_version(current_definition_version)
     end
 
@@ -85,10 +90,15 @@ module EasyFlow
       raise OutOfService if version.out_of_service?
       return if live_version == version
 
-      live_version&.update!(status: :superseded)
-      version.update!(status: :live)
+      publish(version)
       EasyFlow.host_named(host).published(self)
     end
+
+    def version_document
+      { "definition" => document, "changes" => changes_since_version.to_a }
+    end
+
+    def write_back(_changes); end
 
     def available?
       !inactive?

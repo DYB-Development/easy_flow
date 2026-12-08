@@ -1,16 +1,13 @@
 require "test_helper"
 require EasyFlow::Engine.root.join("db/migrate/20261012210000_add_public_code_to_easy_flow_definitions").to_s
-require EasyFlow::Engine.root.join("db/migrate/20261012210100_add_public_code_to_easy_flow_versions").to_s
 
 module EasyFlow
   class FlowsWithoutCodesTest < ActionDispatch::IntegrationTest
     def migrate(direction)
       ActiveRecord::Migration.suppress_messages do
         AddPublicCodeToEasyFlowDefinitions.new.public_send(direction)
-        AddPublicCodeToEasyFlowVersions.new.public_send(direction)
       end
       Definition.reset_column_information
-      Version.reset_column_information
     end
 
     setup { migrate(:down) }

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-08
+
+### Changed
+
+- A migration drops the `easy_flow_versions` table once every flow version in it is in lineage's versions table, and stops with an error, keeping the table, if any is not.
+
 ## [0.57.1] - 2026-12-08
 
 ### Fixed

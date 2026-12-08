@@ -80,3 +80,4 @@ sources:
   - db/migrate/20260924120200_create_easy_flow_runs.rb
   - db/migrate/20260924130000_add_host_to_easy_flow_definitions.rb
   - db/migrate/20261207190144_move_easy_flow_versions_onto_lineage.rb
+  - db/migrate/20261208211332_drop_easy_flow_versions.rb

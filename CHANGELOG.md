@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.57.1] - 2026-12-08
+
+### Fixed
+
+- A flow version's number is checked for uniqueness within its own flow only, so a host whose lineage versions table also holds another record type's versions no longer has a flow version refused when that other record shares the flow's id and number.
+
 ## [0.57.0] - 2026-12-08
 
 ### Changed

@@ -6,7 +6,7 @@ module EasyFlow
 
     alias_attribute :flow_id, :record_id
 
-    validates :number, uniqueness: { scope: :record_id }
+    validates :number, uniqueness: { scope: [ :record_type, :record_id ] }
 
     before_validation { self.record_type = "EasyFlow::Definition" }
 

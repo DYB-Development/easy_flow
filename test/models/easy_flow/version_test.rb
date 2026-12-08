@@ -10,6 +10,15 @@ module EasyFlow
       assert_equal [ [ "EasyFlow::Definition", flow.id, 1 ] ], Lineage::Version.where(id: version.id).pluck(:record_type, :record_id, :number)
     end
 
+    test "is valid when another record type's version with the same record id already has that number" do
+      flow = Definition.create!(host: "dummy", slug: "demo")
+      Lineage::Version.insert_all([ { record_type: "Customer", record_id: flow.id, public_code: "other", number: 1, document: {}, shape: 1, status: "draft", created_at: Time.current, updated_at: Time.current } ])
+
+      version = flow.definition_versions.build(number: 1, definition: { "slug" => "demo" })
+
+      assert version.valid?
+    end
+
     test "is invalid when the flow already has that version number" do
       flow = Definition.create!(host: "dummy", slug: "demo")
       flow.definition_versions.create!(number: 1, definition: { "slug" => "demo" })

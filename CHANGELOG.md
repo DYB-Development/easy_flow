@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-08
+
 ### Changed
 
 - A flow's versions are kept in the shared lineage gem's versions table instead of easy_flow's own, and a migration moves every existing version there with its number, status, recorded changes and public code, and points each run at its moved version.

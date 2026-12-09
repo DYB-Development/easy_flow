@@ -20,6 +20,10 @@ test("offers an answer drawn from another step as a choice rather than free text
   assert.match(drawn({ type: "from_step", choices: [ { value: "high", label: "Over $1k" } ] }), /^<select/)
 })
 
+test("offers any step of a given type as a choice rather than free text", () => {
+  assert.match(drawn({ type: "any_step", value: "d", choices: [ { value: "d", label: "Demo" } ] }), /^<select/)
+})
+
 test("offers a flow the step runs as a choice rather than free text", () => {
   assert.match(drawn({ type: "flow", value: "", choices: [ { value: "7", label: "Onboarding" } ] }), /^<select/)
 })

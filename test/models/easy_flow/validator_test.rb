@@ -53,6 +53,15 @@ module EasyFlow
       assert_equal [ :unmet_requirement ], violations(document, needy_registry).map(&:problem)
     end
 
+    test "reports a step-of-a-type setting naming a step the document does not carry" do
+      signing = Registry.new.tap { |registry| registry.register(StepType.define(:sign_off) { setting :demo, steps_of: :plain }); registry.register(StepType.define(:plain) { }) }
+      document = { "entry" => "a",
+                   "nodes" => [ { "id" => "a", "type" => "plain" }, { "id" => "x", "type" => "sign_off", "demo" => "ghost" } ],
+                   "edges" => [ { "from" => "a", "to" => "x" } ] }
+
+      assert_equal [ :unmet_requirement ], violations(document, signing).map(&:problem)
+    end
+
     test "never reports a step that requires nothing" do
       document = { "entry" => "a",
                    "nodes" => [ { "id" => "a", "type" => "plain" }, { "id" => "x", "type" => "plain" } ],

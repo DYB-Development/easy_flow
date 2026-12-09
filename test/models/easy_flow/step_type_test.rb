@@ -169,6 +169,12 @@ module EasyFlow
       assert_equal :step, step_type.settings.outputs_of[:output]
     end
 
+    test "declares a setting naming any step of a given type in the flow" do
+      step_type = StepType.define(:sign_off) { setting :demo, steps_of: :demo }
+
+      assert_equal :demo, step_type.settings.steps_of[:demo]
+    end
+
     test "declares itself a step a flow ends at" do
       assert_predicate StepType.define(:stop) { ends_here }, :ends_here?
     end

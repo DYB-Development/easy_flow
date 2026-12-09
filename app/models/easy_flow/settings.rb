@@ -9,10 +9,10 @@ module EasyFlow
       end
     end
 
-    attr_reader :fields, :labels, :explanations, :record_fields, :record_labels, :record_explanations, :record_choices, :record_outputs_of, :record_required, :drawn_from, :outputs_of
+    attr_reader :fields, :labels, :explanations, :record_fields, :record_labels, :record_explanations, :record_choices, :record_outputs_of, :record_required, :drawn_from, :outputs_of, :steps_of
 
     def initialize(fields: {}, labels: {}, explanations: {}, record_fields: {}, record_labels: {}, record_explanations: {}, record_choices: {}, record_outputs_of: {}, record_required: {}, choices: {},
-      limits: {}, checks: {}, required: [], optional: [], drawn_from: {}, outputs_of: {}, kept: {})
+      limits: {}, checks: {}, required: [], optional: [], drawn_from: {}, outputs_of: {}, steps_of: {}, kept: {})
       @fields = fields
       @labels = labels
       @explanations = explanations
@@ -29,6 +29,7 @@ module EasyFlow
       @optional = optional
       @drawn_from = drawn_from
       @outputs_of = outputs_of
+      @steps_of = steps_of
       @kept = kept
     end
 

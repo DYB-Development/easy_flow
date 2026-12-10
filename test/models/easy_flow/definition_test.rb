@@ -433,6 +433,20 @@ module EasyFlow
       EasyFlow.hosts.delete("guarding")
     end
 
+    test "a publish the host's check does not refuse puts the new version live" do
+      EasyFlow.host(:guarding)
+      flow = Definition.create!(host: "guarding", slug: "demo", document: { "slug" => "demo" })
+      flow.publish
+      flow.update!(document: { "slug" => "demo", "edited" => true })
+      EasyFlow.host_named(:guarding).refuses_publish = ->(*) { nil }
+
+      flow.publish
+
+      assert_equal flow.current_definition_version, flow.reload.live_version
+    ensure
+      EasyFlow.hosts.delete("guarding")
+    end
+
     test "the host's refusal check is given the flow, the version being replaced and the version being published" do
       asked = []
       EasyFlow.host(:guarding)

@@ -179,7 +179,7 @@ module EasyFlow
 
     def choices_for(node)
       naming_steps(node).index_with { earlier_than(node) }.merge(naming_flows(node).index_with { offered_flows })
-        .merge(drawn_by(node)).merge(named_outputs_by(node)).merge(worked_out_choices(node))
+        .merge(steps_of_type(node)).merge(drawn_by(node)).merge(named_outputs_by(node)).merge(worked_out_choices(node))
     end
 
     def worked_out_choices(node)
@@ -197,6 +197,12 @@ module EasyFlow
 
     def outputs_before(node)
       digest.preceding(node.id).to_h { |id| [ id, digest.outputs_of(id) ] }
+    end
+
+    def steps_of_type(node)
+      step_type_for(node)&.settings&.steps_of.to_h.to_h do |name, type|
+        [ name.to_s, @document.nodes.select { |step| step.type == type.to_s }.map { |step| { "value" => step.id, "label" => label_for(step) } } ]
+      end
     end
 
     def naming_flows(node)

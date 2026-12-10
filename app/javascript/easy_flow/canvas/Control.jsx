@@ -20,7 +20,7 @@ const Control = ({ name, type, value, choices, onChange, onSettle, onPick, pictu
 
   if (type === "boolean") return <Checkbox checked={Boolean(value)} onChange={(e) => onSettle(e.target.checked)} />
 
-  if (type === "select" || type === "previous_step" || type === "from_step" || type === "flow") {
+  if (type === "select" || type === "previous_step" || type === "from_step" || type === "any_step" || type === "flow") {
     return <Select className="mb-3" value={value ?? ""} onChange={(e) => onSettle(e.target.value)}>
       <option value=""></option>
       {offered(choices).map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}

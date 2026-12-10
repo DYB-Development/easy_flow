@@ -10,7 +10,7 @@ module EasyFlow
     end
 
     def violations
-      structural_violations + unmet_requirements + missing_settings + missing_values + missing_flows + unrunnable_versions + foreign_flows + circular_flows + beginnings + asked_for
+      structural_violations + unmet_requirements + missing_named_steps + missing_settings + missing_values + missing_flows + unrunnable_versions + foreign_flows + circular_flows + beginnings + asked_for
     end
 
     def structural_violations
@@ -58,6 +58,19 @@ module EasyFlow
         requirements_for(node).reject { |required| precedes_every_path?(required, node.id) }
           .map { |required| Violation.new(node: node.id, problem: :unmet_requirement, detail: required) }
       end
+    end
+
+    def missing_named_steps
+      @document.nodes.flat_map do |node|
+        named_steps_of(node).reject { |id| known?(id) }
+          .map { |id| Violation.new(node: node.id, problem: :unmet_requirement, detail: id) }
+      end
+    end
+
+    def named_steps_of(node)
+      return [] unless @registry.registered?(node.type)
+
+      settings_of(node).steps_of.keys.map { |name| node.config[name.to_s] }.compact_blank
     end
 
     def dead_ends

@@ -275,6 +275,19 @@ module EasyFlow
       assert_includes canvas(flow)["nodes"].find { |node| node["id"] == "b" }["choices"]["step"], { "value" => "a", "label" => "Budget?" }
     end
 
+    test "offers a step-of-a-type setting every step of that type in the flow, including steps after it" do
+      signing = { "entry" => "a",
+                  "nodes" => [ { "id" => "a", "type" => "ask", "text" => "Budget?" }, { "id" => "s", "type" => "sign_off" },
+                               { "id" => "d", "type" => "ask", "text" => "Demo?" } ],
+                  "edges" => [ { "from" => "a", "to" => "s" }, { "from" => "s", "to" => "d" } ] }
+
+      signing_registry = registry.tap { |built| built.register(StepType.define(:sign_off) { setting :demo, steps_of: :ask }) }
+      drawn = Canvas.new(Document.new(flowing(signing)), registry: signing_registry).to_h
+
+      assert_equal [ { "value" => "a", "label" => "Budget?" }, { "value" => "d", "label" => "Demo?" } ],
+        drawn["nodes"].find { |node| node["id"] == "s" }["choices"]["demo"]
+    end
+
     test "offers a drawing setting the values the step it names outputs" do
       assert_equal [ { "value" => "high" } ], canvas(picking)["nodes"].find { |node| node["id"] == "b" }["choices"]["answer"]
     end

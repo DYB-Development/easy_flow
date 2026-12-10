@@ -34,4 +34,5 @@ Rails.application.config.to_prepare do
   Steps::Review.register
   Steps::Integration.register
   Steps::EmitEvent.register
+  Steps::SignOff.register
 end

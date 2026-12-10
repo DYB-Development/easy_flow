@@ -19,6 +19,7 @@ develop:
   - labels_answer_by
   - outputs_named_by
   - holds_until
+  - steps_of
   - EasyFlow::Inputs
   - host.allowed_answers=
   - EasyFlow::FlowsController

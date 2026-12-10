@@ -26,7 +26,7 @@ A Rails engine for flows an admin draws on a canvas and a visitor runs one step 
 - `routed_by` — class method on a `FlowsController` subclass naming the prefix of the app's own route names that the controller redirects and links to.
 - `run_address` — private method a `FlowsController` subclass overrides to give the value put in a run's address in place of its id.
 - `find_run` — private method a `FlowsController` subclass overrides to find a run, among the host's own runs, from the value in its address.
-- `EasyFlow::Run` — the stored record of one visitor's pass through a flow, started with `EasyFlow::Run.start` on the live version or a chosen published one and pinned to that version, moved on past a waiting step with `advance`, read for the output its flow ended with by `output`, for the mark of the End it reached by `end_mark`, for whether it ended at an End step by `ended_at_end?`, for the step a loop stopped it at by `stopped_on_loop`, for when each step visit was completed by `completed_at` and for the time the step it is stopped at holds it until by `held_until`, and linked to the runs its Flow steps started by `inner_runs`, to the one it is waiting on by `waiting_on`, and to the run that started it by `parent_run`.
+- `EasyFlow::Run` — the stored record of one visitor's pass through a flow, started with `EasyFlow::Run.start` on the live version or a chosen published one and pinned to that version, moved onto another version of its flow with `move_to`, moved on past a waiting step with `advance`, read for the output its flow ended with by `output`, for the mark of the End it reached by `end_mark`, for whether it ended at an End step by `ended_at_end?`, for the step a loop stopped it at by `stopped_on_loop`, for when each step visit was completed by `completed_at` and for the time the step it is stopped at holds it until by `held_until`, and linked to the runs its Flow steps started by `inner_runs`, to the one it is waiting on by `waiting_on`, and to the run that started it by `parent_run`.
 - `easy_flow_run_view(version, steps:, selected: nil, ended_at: nil, start_and_end: true)` — a view helper every view in the app can call, drawing a read-only view of one flow version's steps with the state, status line, version and address the app supplies for each step, and the Start and End steps unless the app hides them.
 - `EasyFlow::QuestionRunner` — reads a flow document: its steps, the next step for a set of answers and the times their steps were completed, the answers on the path taken, and a question's text and an answer's label.
 
@@ -436,6 +436,16 @@ Use this when a visitor's run should follow a published version of a flow other 
 
    This only applies to a flow the admin set to save each step. A flow set to save on finish, or to save nothing, always runs on the live version.
 6. Start a run on an older published version, walk it, and check the steps shown are that version's. Start one on a draft and check it is refused.
+
+### Move a run under way onto a newer version
+
+Use this when a run under way should follow the latest published version of its flow, such as a flow per record that staff keep editing after its run started.
+
+1. Ask the developer when a run should move, such as from the host's `on_publish` callable or a job it starts. Do not pick it.
+2. Move the run with `run.move_to(version)`, such as `run.move_to(run.flow.live_version)`. The run keeps every answer it has recorded, and its next step is worked out from those answers in the new version.
+3. `move_to` does not check the version. Pass a published version of the run's own flow, which is its live version or one it replaced.
+4. To stop an edit that would change steps a run has already completed, set the host's `refuses_publish` (see `easy_flow-install`). It is given the flow, the version being replaced and the version being published, and returns a message to refuse the publish. Ask the developer which edits conflict with a run's completed steps.
+5. Start a run on a version, record an answer, publish a version that adds a step after it, move the run, and check `run.next_step(run.recorded)` is the added step.
 
 ### Follow a run into the flow a Flow step started
 

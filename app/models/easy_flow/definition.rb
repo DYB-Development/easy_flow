@@ -90,7 +90,7 @@ module EasyFlow
       raise OutOfService if version.out_of_service?
       return if live_version == version
 
-      refusal = EasyFlow.host_named(host).refusal_to_publish(self)
+      refusal = EasyFlow.host_named(host).refusal_to_publish(self, live_version, version)
       raise PublishRefused, refusal if refusal
 
       publish(version)

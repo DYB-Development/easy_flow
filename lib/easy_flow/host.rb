@@ -105,8 +105,8 @@ module EasyFlow
       @on_publish&.call(flow)
     end
 
-    def refusal_to_publish(flow)
-      @refuses_publish&.call(flow)
+    def refusal_to_publish(flow, replaced, publishing)
+      @refuses_publish&.call(flow, replaced, publishing)
     end
 
     def offers?(step_type)

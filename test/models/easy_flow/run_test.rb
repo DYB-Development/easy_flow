@@ -729,5 +729,17 @@ module EasyFlow
 
       assert_equal [ newer, { a: "x" } ], [ response.reload.definition_version, response.recorded ]
     end
+
+    test "a run moved onto a newer version continues from the step its recorded answers lead to in that version" do
+      flow = growing_flow
+      response = Run.start(flow)
+      response.record("a", "x")
+      response.next_step(response.recorded)
+      newer = grow(flow)
+
+      response.move_to(newer)
+
+      assert_equal "b", response.next_step(response.recorded)&.id
+    end
   end
 end

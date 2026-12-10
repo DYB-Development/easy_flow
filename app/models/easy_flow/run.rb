@@ -22,6 +22,7 @@ module EasyFlow
 
     def move_to(version)
       update!(definition_version: version)
+      @digest = nil
     end
 
     def recorded

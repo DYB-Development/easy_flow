@@ -20,6 +20,10 @@ module EasyFlow
       update!(recorded: visits.merge(step_id.to_s => { "value" => value, "completed_at" => Time.current.utc.iso8601 }))
     end
 
+    def move_to(version)
+      update!(definition_version: version)
+    end
+
     def recorded
       visits.to_h { |step_id, visit| [ step_id.to_sym, visit["value"] ] }
     end

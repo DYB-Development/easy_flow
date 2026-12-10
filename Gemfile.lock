@@ -7,7 +7,7 @@ GIT
 PATH
   remote: .
   specs:
-    easy_flow (0.58.0)
+    easy_flow (0.59.0)
       keystone_ui (~> 0.27)
       keystone_ui-react (>= 0.1.2, <= 0.6.0)
       lineage (~> 0.1, >= 0.1.1)

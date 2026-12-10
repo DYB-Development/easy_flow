@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-09
+
+### Added
+
+- A step type can declare `setting :name, steps_of: :type`, which the canvas shows as a pick list of every step of that type in the flow by name, including steps after it, and saves as the chosen step's id.
+- Saving or publishing a flow is refused when a `steps_of:` setting names a step that is no longer in the flow.
+
 ## [0.58.0] - 2026-12-08
 
 ### Changed

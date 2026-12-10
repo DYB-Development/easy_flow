@@ -9,7 +9,7 @@ module EasyFlow
     end
 
     attr_reader :name, :back_link
-    attr_writer :layout, :admin_layout, :offers, :allowed_answers, :always_show_insert_buttons, :hide_step_type_codes, :marks_ends, :on_publish, :canvas_direction, :editor_buttons, :drawer_tabs
+    attr_writer :layout, :admin_layout, :offers, :allowed_answers, :always_show_insert_buttons, :hide_step_type_codes, :marks_ends, :on_publish, :refuses_publish, :canvas_direction, :editor_buttons, :drawer_tabs
     attr_accessor :admin_authentication_method, :visitor_authorization_method, :refusal_method, :owner_method, :finds_flows_across_owners, :publish_note
 
     def initialize(name)
@@ -103,6 +103,10 @@ module EasyFlow
 
     def published(flow)
       @on_publish&.call(flow)
+    end
+
+    def refusal_to_publish(flow)
+      @refuses_publish&.call(flow)
     end
 
     def offers?(step_type)

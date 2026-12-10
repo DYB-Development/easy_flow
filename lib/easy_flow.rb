@@ -21,6 +21,7 @@ module EasyFlow
   class NotPublished < StandardError; end
   class NotPermitted < StandardError; end
   class OutOfService < StandardError; end
+  class PublishRefused < StandardError; end
   class InnerFlowError < StandardError; end
   class Withdrawn < StandardError; end
   class NoFileStore < StandardError; end

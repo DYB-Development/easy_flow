@@ -22,6 +22,8 @@ module EasyFlow
 
           render json: { notice: published(ran) }
         end
+      rescue PublishRefused => refused
+        render json: { error: refused.message }, status: :unprocessable_entity
       end
 
       def details

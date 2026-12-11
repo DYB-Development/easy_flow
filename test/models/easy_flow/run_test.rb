@@ -703,5 +703,43 @@ module EasyFlow
 
       assert_match(/\A[a-zA-Z0-9]{24}\z/, Run.start(flow).public_code)
     end
+
+    def growing_flow
+      Definition.create!(host: "dummy", slug: "growing").tap do |flow|
+        flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "growing", "entry" => "a",
+          "nodes" => [ { "id" => "a", "type" => "question", "text" => "A", "options" => [ "x" ] } ] }))
+        flow.publish_version(flow.definition_versions.first)
+      end
+    end
+
+    def grow(flow)
+      flow.definition_versions.create!(number: 2, definition: flowing({ "slug" => "growing", "entry" => "a",
+        "nodes" => [ { "id" => "a", "type" => "question", "text" => "A", "options" => [ "x" ] },
+                     { "id" => "b", "type" => "question", "text" => "B", "options" => [ "x" ] } ],
+        "edges" => [ { "from" => "a", "to" => "b" } ] })).tap { |version| flow.publish_version(version) }
+    end
+
+    test "a run under way moves onto a newer published version of its flow keeping the answers it recorded" do
+      flow = growing_flow
+      response = Run.start(flow)
+      response.record("a", "x")
+      newer = grow(flow)
+
+      response.move_to(newer)
+
+      assert_equal [ newer, { a: "x" } ], [ response.reload.definition_version, response.recorded ]
+    end
+
+    test "a run moved onto a newer version continues from the step its recorded answers lead to in that version" do
+      flow = growing_flow
+      response = Run.start(flow)
+      response.record("a", "x")
+      response.next_step(response.recorded)
+      newer = grow(flow)
+
+      response.move_to(newer)
+
+      assert_equal "b", response.next_step(response.recorded)&.id
+    end
   end
 end

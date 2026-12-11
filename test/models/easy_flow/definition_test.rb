@@ -419,6 +419,50 @@ module EasyFlow
       EasyFlow.hosts.delete("announcing")
     end
 
+    test "a publish the host refuses leaves the previous version live" do
+      EasyFlow.host(:guarding)
+      flow = Definition.create!(host: "guarding", slug: "demo", document: { "slug" => "demo" })
+      flow.publish
+      ran = flow.live_version
+      flow.update!(document: { "slug" => "demo", "edited" => true })
+      EasyFlow.host_named(:guarding).refuses_publish = ->(*) { "A run has passed that step." }
+
+      assert_raises(PublishRefused) { flow.publish }
+      assert_equal ran, flow.reload.live_version
+    ensure
+      EasyFlow.hosts.delete("guarding")
+    end
+
+    test "a publish the host's check does not refuse puts the new version live" do
+      EasyFlow.host(:guarding)
+      flow = Definition.create!(host: "guarding", slug: "demo", document: { "slug" => "demo" })
+      flow.publish
+      flow.update!(document: { "slug" => "demo", "edited" => true })
+      EasyFlow.host_named(:guarding).refuses_publish = ->(*) { nil }
+
+      flow.publish
+
+      assert_equal flow.current_definition_version, flow.reload.live_version
+    ensure
+      EasyFlow.hosts.delete("guarding")
+    end
+
+    test "the host's refusal check is given the flow, the version being replaced and the version being published" do
+      asked = []
+      EasyFlow.host(:guarding)
+      flow = Definition.create!(host: "guarding", slug: "demo", document: { "slug" => "demo" })
+      flow.publish
+      ran = flow.live_version
+      flow.update!(document: { "slug" => "demo", "edited" => true })
+      EasyFlow.host_named(:guarding).refuses_publish = ->(*given) { asked << given && nil }
+
+      flow.publish
+
+      assert_equal [ [ flow, ran, flow.current_definition_version ] ], asked
+    ensure
+      EasyFlow.hosts.delete("guarding")
+    end
+
     test "a retired version is no longer the live one" do
       flow = Definition.create!(host: "dummy", slug: "demo", document: { "slug" => "demo" })
       flow.publish

@@ -275,6 +275,16 @@ module EasyFlow
       EasyFlow.host_named(:dummy).on_publish = nil
     end
 
+    test "publishing from the canvas shows the admin the host's refusal" do
+      EasyFlow.host_named(:dummy).refuses_publish = ->(*) { "A run has passed that step." }
+
+      post "#{canvas_path}/publish"
+
+      assert_equal "A run has passed that step.", response.parsed_body["error"]
+    ensure
+      EasyFlow.host_named(:dummy).refuses_publish = nil
+    end
+
     test "publishing a sound document marks it for visitors" do
       post "#{canvas_path}/publish"
 

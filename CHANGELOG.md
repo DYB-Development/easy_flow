@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-11
+
 ### Added
 
 - A host can set `refuses_publish` to a callable that takes the flow, the version being replaced and the version being published, such as `->(flow, replaced, publishing) { "A run has already passed that step." if conflicts?(flow, replaced, publishing) }`. It returns `nil` to let the publish go ahead, or a message to refuse it, and a refused publish raises `EasyFlow::PublishRefused` with that message, leaves the previous version live, and shows the message to an admin who pressed Publish on the canvas. A host that sets none publishes as before.

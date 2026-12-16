@@ -47,6 +47,14 @@ module EasyFlow
       assert_equal 1, response.reload.run_count(:a)
     end
 
+    test "a step with a run count of 0 that finishes with a failure has its run count set to 1" do
+      response = timed_run
+
+      response.record("a", { "result" => "failed", "reason" => "the lookup timed out" })
+
+      assert_equal 1, response.reload.run_count(:a)
+    end
+
     test "saves the time each step visit completed" do
       response = timed_run
 

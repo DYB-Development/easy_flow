@@ -79,6 +79,15 @@ module EasyFlow
       assert_match(/run_counts: \{\s*"a"\s*=>\s*3\s*\}/, Run.find(response.id).inspect)
     end
 
+    test "inspecting a run shows a count of 3 for a step that passed once and failed twice" do
+      response = timed_run
+      response.record("a", { "result" => "failed", "reason" => "the lookup timed out" })
+      response.record("a@2", { "result" => "failed", "reason" => "the lookup timed out" })
+      response.record("a@3", { "result" => "passed" })
+
+      assert_match(/run_counts: \{\s*"a"\s*=>\s*3\s*\}/, Run.find(response.id).inspect)
+    end
+
     test "saves the time each step visit completed" do
       response = timed_run
 

@@ -13,7 +13,7 @@ module EasyFlow
 
     plays_the_picked_flow
 
-    comes_back_while { |node, state| PlayFlows.visits(node, state) < PlayFlows.playable(node).size }
+    comes_back_while { |node, state, runs| (runs || PlayFlows.visits(node, state)) < PlayFlows.playable(node).size }
 
     displays_by { |node, run| Asked.new(id: node.id.to_sym, text: node.config["question"], choices: PlayFlows.offered(node, run)) }
 

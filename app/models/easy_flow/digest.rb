@@ -172,6 +172,11 @@ module EasyFlow
 
       last = step(state.keys.last)
       following = last && successor(last, state.merge(latest_values(state)), CompletedAt.latest(times), stored_runs.call(last.id))
+      steps.size.times do
+        break unless following && step_type(following)&.routes? && !pending?(following, following.id, state)
+
+        following = successor(following, state.merge(latest_values(state)), CompletedAt.latest(times))
+      end
       following if following && step_type(following)&.ends_here?
     end
 

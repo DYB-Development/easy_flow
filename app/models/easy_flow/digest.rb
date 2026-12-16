@@ -120,7 +120,7 @@ module EasyFlow
       return unless following
 
       count = visits.run_count(following.id)
-      return if count.positive? && !((visits.stored_runs(following.id) || state.key?(visit_key(following.id, count))) && step_type(last)&.awaits_input?)
+      return if count.positive? && !((visits.stored_runs(following.id) || state.key?(visit_key(following.id, count))) && answered_since_its_last_visit?(last))
 
       key = visit_key(following.id, count + 1)
       following.with(id: key) if pending?(following, key, state)
@@ -193,6 +193,33 @@ module EasyFlow
       following = last && successor(last, state.merge(visits.latest_values), visits.latest_completed_at, visits.stored_runs(last.id))
       following = past_routing_steps(following, visits)
       following if following && step_type(following)&.ends_here?
+    end
+
+    def answered_since_its_last_visit?(last)
+      step_type(last)&.awaits_input? || every_loop_waits_for_an_answer?
+    end
+
+    def every_loop_waits_for_an_answer?
+      @every_loop_waits_for_an_answer = !loop_without_an_answer? if @every_loop_waits_for_an_answer.nil?
+      @every_loop_waits_for_an_answer
+    end
+
+    def loop_without_an_answer?
+      unanswered = steps.reject { |node| step_type(node)&.awaits_input? }
+      return true if unanswered.any? { |node| step_type(node)&.may_come_back? }
+
+      ids = unanswered.map(&:id)
+      loop_among?(@document.edges.select { |edge| ids.include?(edge.from) && ids.include?(edge.to) })
+    end
+
+    def loop_among?(edges)
+      loop do
+        entered = edges.map(&:to)
+        kept = edges.select { |edge| entered.include?(edge.from) }
+        return kept.any? if kept.size == edges.size
+
+        edges = kept
+      end
     end
 
     def past_routing_steps(following, visits)

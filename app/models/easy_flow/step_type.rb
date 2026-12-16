@@ -84,6 +84,10 @@ module EasyFlow
       @return_rule&.call(node, state, runs) || false
     end
 
+    def may_come_back?
+      !@return_rule.nil?
+    end
+
     def name_of(node)
       @naming&.call(node).presence || node.config[naming_field.to_s].presence || worked_out_flow_name(node)
     end

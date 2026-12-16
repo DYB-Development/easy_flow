@@ -270,6 +270,19 @@ module EasyFlow
       assert_equal [ "b", [ "c" ] ], [ loaded.stopped_on_loop, routed.uniq ]
     end
 
+    test "a loop is not said to have stopped a run while an earlier step is left unrun behind later ones recorded first" do
+      EasyFlow.step(:ahead_pass) { process { |_node, _state| { "result" => "passed" } } }
+      flow = Definition.create!(host: "dummy", slug: "ahead-circling")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "ahead-circling", "entry" => "a",
+        "nodes" => %w[a b c].map { |id| { "id" => id, "type" => "ahead_pass" } },
+        "edges" => [ { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "c" }, { "from" => "c", "to" => "b" } ] }))
+      flow.publish_version(flow.definition_versions.first)
+      response = Run.start(flow)
+      %w[b c].each { |step| response.record(step, { "result" => "passed" }) }
+
+      assert_nil response.stopped_on_loop
+    end
+
     test "a loop with nothing new recorded in its pass stops after that one pass, as in 0.60.0, without replaying the run" do
       routed = []
       EasyFlow.step(:traced_single_pass) { process { |_node, _state| { "result" => "passed" } }; route { |node, _state| routed << node.id; nil } }
@@ -622,6 +635,17 @@ module EasyFlow
       assert_equal "failure", response.end_mark
     end
 
+    test "gives no mark while an earlier step is left unanswered behind a later one recorded first" do
+      flow = published("marked-out-of-order",
+        nodes: [ { "id" => "start", "type" => "start" }, { "id" => "a", "type" => "question", "text" => "A", "options" => [ "x" ] },
+                 { "id" => "b", "type" => "question", "text" => "B", "options" => [ "x" ] }, { "id" => "done", "type" => "terminal", "mark" => "failure" } ],
+        edges: [ { "from" => "start", "to" => "a" }, { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "done" } ])
+      response = Run.start(flow)
+      response.record("b", "x")
+
+      assert_nil response.end_mark
+    end
+
     test "says it ended at an End step once it reached one" do
       response = run_routing_to_an_end
       response.record("a", "x")
@@ -659,6 +683,17 @@ module EasyFlow
       response.record("a", "yes")
 
       assert_equal "bought", response.output
+    end
+
+    test "gives no output while an earlier step is left unanswered behind a later one recorded first" do
+      flow = published("sale-out-of-order",
+        nodes: [ { "id" => "start", "type" => "start" }, { "id" => "a", "type" => "question", "text" => "Buy?", "options" => [ "yes" ] },
+                 { "id" => "b", "type" => "question", "text" => "Pay?", "options" => [ "yes" ] }, { "id" => "done", "type" => "terminal", "output" => "bought" } ],
+        edges: [ { "from" => "start", "to" => "a" }, { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "done" } ])
+      response = Run.start(flow)
+      response.record("b", "yes")
+
+      assert_nil response.output
     end
 
     test "pins to a chosen published version when started on one" do
@@ -1084,6 +1119,20 @@ module EasyFlow
       assert_equal "b", pinned.next_step("a" => "yes").id
     end
 
+    test "waits at an earlier step left unanswered when a later step was recorded before it" do
+      run = pinned
+      run.record("b", "yes")
+
+      assert_equal "a", run.next_step(run.recorded)&.id
+    end
+
+    test "does not say it ended at an End step while an earlier step is left unanswered behind a later one recorded first" do
+      run = pinned
+      run.record("b", "yes")
+
+      assert_not run.ended_at_end?
+    end
+
     test "reports the steps walked so far" do
       assert_equal({ "a" => "yes" }, pinned.walked("a" => "yes"))
     end
@@ -1138,6 +1187,21 @@ module EasyFlow
       response.move_to(newer)
 
       assert_equal [ newer, { a: "x" } ], [ response.reload.definition_version, response.recorded ]
+    end
+
+    test "a run moved onto a newer version that adds a step before the last one it answered waits at the added step" do
+      steps = ->(ids) { ids.map { |id| { "id" => id, "type" => "question", "text" => id, "options" => [ "x" ] } } + [ { "id" => "done", "type" => "terminal" } ] }
+      joined = ->(ids) { (ids + [ "done" ]).each_cons(2).map { |from, to| { "from" => from, "to" => to } } }
+      flow = Definition.create!(host: "dummy", slug: "inserted")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "inserted", "entry" => "a", "nodes" => steps.call(%w[a c]), "edges" => joined.call(%w[a c]) })))
+      response = Run.start(flow)
+      %w[a c].each { |step| response.record(step, "x") }
+      newer = flow.definition_versions.create!(number: 2, definition: flowing({ "slug" => "inserted", "entry" => "a", "nodes" => steps.call(%w[a b c]), "edges" => joined.call(%w[a b c]) }))
+      flow.publish_version(newer)
+
+      response.move_to(newer)
+
+      assert_equal "b", response.next_step(response.recorded)&.id
     end
 
     test "a run moved onto a newer version continues from the step its recorded answers lead to in that version" do

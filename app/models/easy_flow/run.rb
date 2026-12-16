@@ -20,12 +20,14 @@ module EasyFlow
       visit = { "value" => value, "completed_at" => Time.current.utc.iso8601 }
       runs = Visits.runs_of(visits[step_id.to_s]) + (Visits.finished?(value) ? 1 : 0)
       visit["run_count"] = runs if runs > 1
+      visit["ahead"] = true unless visits.key?(step_id.to_s) || awaited?(step_id)
       update!(recorded: visits.merge(step_id.to_s => visit))
     end
 
     def move_to(version)
       update!(definition_version: version)
       @digest = nil
+      update!(recorded: visits.transform_values { |visit| visit.merge("ahead" => true) }) unless walked(recorded).keys == visits.keys
     end
 
     def recorded
@@ -59,7 +61,7 @@ module EasyFlow
     end
 
     def next_step(state)
-      return replayed_next_step(state) unless state == visit_summary.recorded
+      return replayed_next_step(state) unless state == visit_summary.recorded && !recorded_ahead?
       return if digest.loops_after_last?(visit_summary)
 
       digest.step_after_last(visit_summary) || (replayed_next_step(state) unless digest.ends_after_last?(visit_summary))
@@ -74,21 +76,21 @@ module EasyFlow
     def ended_at_end?
       return false if waiting_after_last
 
-      digest.ended_at_end?(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), visit_summary)
+      digest.ended_at_end?(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
     end
 
     def stopped_on_loop
-      return if waiting_after_last || digest.reaches_its_end_after_last?(visit_summary)
+      return if waiting_after_last || (fast_visits && digest.reaches_its_end_after_last?(fast_visits))
 
-      digest.stopped_on_loop(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), visit_summary)
+      digest.stopped_on_loop(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
     end
 
     def output
-      digest.output(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), visit_summary)
+      digest.output(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
     end
 
     def end_mark
-      digest.end_mark(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), visit_summary)
+      digest.end_mark(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
     end
 
     def held_until
@@ -127,8 +129,20 @@ module EasyFlow
       @visit_summary
     end
 
+    def recorded_ahead?
+      visits.each_value.any? { |visit| visit["ahead"] }
+    end
+
+    def awaited?(step_id)
+      ready_steps.any? { |node| digest.step(node.id) == digest.step(step_id) }
+    end
+
+    def fast_visits
+      visit_summary unless recorded_ahead?
+    end
+
     def waiting_after_last
-      digest.step_after_last(visit_summary)
+      fast_visits && digest.step_after_last(fast_visits)
     end
 
     def replayed_next_step(state)

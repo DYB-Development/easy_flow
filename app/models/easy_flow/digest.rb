@@ -106,12 +106,18 @@ module EasyFlow
       walk(state, times)[1]
     end
 
-    def step_after_last(state, times = {})
-      return if state.empty? || steps.any? { |node| repeats?(node) } || state.keys.any? { |key| key.include?("@") }
+    def step_after_last(state, times, run_count)
+      return if state.empty? || steps.any? { |node| repeats?(node) }
 
       last = step(state.keys.last)
-      following = last && successor(last, state, times)
-      following if following && pending?(following, following.id, state)
+      following = last && successor(last, state.merge(latest_values(state)), CompletedAt.latest(times))
+      return unless following
+
+      count = run_count.call(following.id)
+      return if count.positive? && !(state.key?(visit_key(following.id, count)) && step_type(last)&.awaits_input?)
+
+      key = visit_key(following.id, count + 1)
+      following.with(id: key) if pending?(following, key, state)
     end
 
     def ready_steps(state, times = {})

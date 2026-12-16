@@ -114,7 +114,7 @@ module EasyFlow
       return unless following
 
       count = run_count.call(following.id)
-      return if count.positive? && !(state.key?(visit_key(following.id, count)) && step_type(last)&.awaits_input?)
+      return if count.positive? && !((stored_runs.call(following.id) || state.key?(visit_key(following.id, count))) && step_type(last)&.awaits_input?)
 
       key = visit_key(following.id, count + 1)
       following.with(id: key) if pending?(following, key, state)

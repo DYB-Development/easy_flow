@@ -67,7 +67,7 @@ module EasyFlow
     end
 
     def ended_at_end?
-      digest.ended_at_end?(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s))
+      digest.ended_at_end?(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), method(:stored_runs))
     end
 
     def stopped_on_loop
@@ -75,11 +75,11 @@ module EasyFlow
     end
 
     def output
-      digest.output(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s))
+      digest.output(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), method(:stored_runs))
     end
 
     def end_mark
-      digest.end_mark(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s))
+      digest.end_mark(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), method(:stored_runs))
     end
 
     def held_until

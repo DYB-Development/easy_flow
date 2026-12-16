@@ -1189,6 +1189,21 @@ module EasyFlow
       assert_equal [ newer, { a: "x" } ], [ response.reload.definition_version, response.recorded ]
     end
 
+    test "a run moved onto a newer version that adds a step before the last one it answered waits at the added step" do
+      steps = ->(ids) { ids.map { |id| { "id" => id, "type" => "question", "text" => id, "options" => [ "x" ] } } + [ { "id" => "done", "type" => "terminal" } ] }
+      joined = ->(ids) { (ids + [ "done" ]).each_cons(2).map { |from, to| { "from" => from, "to" => to } } }
+      flow = Definition.create!(host: "dummy", slug: "inserted")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "inserted", "entry" => "a", "nodes" => steps.call(%w[a c]), "edges" => joined.call(%w[a c]) })))
+      response = Run.start(flow)
+      %w[a c].each { |step| response.record(step, "x") }
+      newer = flow.definition_versions.create!(number: 2, definition: flowing({ "slug" => "inserted", "entry" => "a", "nodes" => steps.call(%w[a b c]), "edges" => joined.call(%w[a b c]) }))
+      flow.publish_version(newer)
+
+      response.move_to(newer)
+
+      assert_equal "b", response.next_step(response.recorded)&.id
+    end
+
     test "a run moved onto a newer version continues from the step its recorded answers lead to in that version" do
       flow = growing_flow
       response = Run.start(flow)

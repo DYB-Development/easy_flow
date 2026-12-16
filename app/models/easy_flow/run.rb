@@ -27,6 +27,7 @@ module EasyFlow
     def move_to(version)
       update!(definition_version: version)
       @digest = nil
+      update!(recorded: visits.transform_values { |visit| visit.merge("ahead" => true) }) unless walked(recorded).keys == visits.keys
     end
 
     def recorded

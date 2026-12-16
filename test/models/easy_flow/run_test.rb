@@ -622,6 +622,17 @@ module EasyFlow
       assert_equal "failure", response.end_mark
     end
 
+    test "gives no mark while an earlier step is left unanswered behind a later one recorded first" do
+      flow = published("marked-out-of-order",
+        nodes: [ { "id" => "start", "type" => "start" }, { "id" => "a", "type" => "question", "text" => "A", "options" => [ "x" ] },
+                 { "id" => "b", "type" => "question", "text" => "B", "options" => [ "x" ] }, { "id" => "done", "type" => "terminal", "mark" => "failure" } ],
+        edges: [ { "from" => "start", "to" => "a" }, { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "done" } ])
+      response = Run.start(flow)
+      response.record("b", "x")
+
+      assert_nil response.end_mark
+    end
+
     test "says it ended at an End step once it reached one" do
       response = run_routing_to_an_end
       response.record("a", "x")

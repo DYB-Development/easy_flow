@@ -89,7 +89,7 @@ module EasyFlow
     end
 
     def end_mark
-      digest.end_mark(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), visit_summary)
+      digest.end_mark(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
     end
 
     def held_until

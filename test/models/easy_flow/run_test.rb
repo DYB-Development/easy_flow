@@ -229,6 +229,27 @@ module EasyFlow
       assert_equal [ [ "b", false, nil, nil ], [ "c" ] ], [ how_it_ended, routed.uniq ]
     end
 
+    test "a run that a loop stopped through a routing step gives its output as in 0.60.0, without replaying the run" do
+      routed = []
+      EasyFlow.step(:traced_stopped_output_pass) { process { |_node, _state| { "result" => "passed" } }; route { |node, _state| routed << node.id; nil } }
+      EasyFlow.step(:stopped_output_gate) { route { |_node, _state| "again" } }
+      flow = Definition.create!(host: "dummy", slug: "traced-stopped-output")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "traced-stopped-output", "entry" => "a",
+        "nodes" => %w[a b c].map { |id| { "id" => id, "type" => "traced_stopped_output_pass" } } +
+                   [ { "id" => "gate", "type" => "stopped_output_gate" } ],
+        "edges" => [ { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "c" }, { "from" => "c", "to" => "gate" },
+                     { "from" => "gate", "to" => "b", "on" => "again" } ] }))
+      flow.publish_version(flow.definition_versions.first)
+      response = Run.start(flow)
+      %w[a b c].each { |step| response.record(step, { "result" => "passed" }) }
+      loaded = Run.find(response.id)
+      routed.clear
+
+      output = loaded.output
+
+      assert_equal [ nil, [ "c" ] ], [ output, routed.uniq ]
+    end
+
     test "a run that reached its End step through a routing step gives its output as in 0.60.0, without replaying the run" do
       routed = []
       EasyFlow.step(:traced_output_pass) { process { |_node, _state| { "result" => "passed" } }; route { |node, _state| routed << node.id; nil } }

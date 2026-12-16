@@ -162,6 +162,15 @@ module EasyFlow
       assert_operator on_hundred, :<, on_five * 3
     end
 
+    test "recording the hundredth finished step of a run takes within three times the time of recording the first step of a run" do
+      flow = pipeline_flow
+      empty, ninety_nine = pipeline_run(flow, 0), pipeline_run(flow, 99)
+      steps = { empty.id => "s1", ninety_nine.id => "s10@10" }
+      on_first, on_hundredth = fastest_seconds([ empty, ninety_nine ]) { |run| run.record(steps.fetch(run.id), { "result" => "passed", "pass" => 10 }) }
+
+      assert_operator on_hundredth, :<, on_first * 3
+    end
+
     test "moving on a run with 100 recorded steps takes within twice the time of moving on a run with 5 recorded steps" do
       flow = pipeline_flow
       five, hundred = fastest_seconds([ pipeline_run(flow, 5), pipeline_run(flow, 100) ], &:advance)

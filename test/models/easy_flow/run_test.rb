@@ -325,6 +325,24 @@ module EasyFlow
       assert_equal [ "a@3", [ "w" ] ], [ following&.id, routed.uniq ]
     end
 
+    test "a loop whose last step acts and leads through a routing step back to an answered step finds its next step without replaying the run" do
+      routed = []
+      EasyFlow.step(:traced_routed_answer) { awaits_input; route { |node, _state| routed << node.id; nil } }
+      EasyFlow.step(:traced_routed_write) { process { |_node, _state| { "result" => "passed" } }; route { |node, _state| routed << node.id; nil } }
+      flow = published("acting-routed-loop", nodes: [ { "id" => "start", "type" => "start" }, { "id" => "a", "type" => "traced_routed_answer" }, { "id" => "w", "type" => "traced_routed_write" },
+        { "id" => "enough", "type" => "compare", "step" => "a", "output" => "pass", "comparison" => "at least", "amount" => 3 }, { "id" => "done", "type" => "terminal" } ],
+        edges: [ { "from" => "start", "to" => "a" }, { "from" => "a", "to" => "w" }, { "from" => "w", "to" => "enough" },
+                 { "from" => "enough", "to" => "a", "on" => "false" }, { "from" => "enough", "to" => "done", "on" => "true" } ])
+      response = Run.start(flow)
+      [ [ "a", 1 ], [ "w", 1 ], [ "a@2", 2 ], [ "w@2", 2 ] ].each { |visit, pass| response.record(visit, { "result" => "passed", "pass" => pass }) }
+      loaded = Run.find(response.id)
+      routed.clear
+
+      following = loaded.next_step(loaded.recorded)
+
+      assert_equal [ "a@3", [ "w" ] ], [ following&.id, routed.uniq ]
+    end
+
     test "a run that ended at an End step says how it ended as in 0.60.0, without replaying the run" do
       routed = []
       EasyFlow.step(:traced_ending_pass) { process { |_node, _state| { "result" => "passed" } }; route { |node, _state| routed << node.id; nil } }

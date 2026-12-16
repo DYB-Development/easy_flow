@@ -116,11 +116,11 @@ module EasyFlow
 
       last = step(state.keys.last)
       following = last && successor(last, state.merge(visits.latest_values), visits.latest_completed_at, visits.stored_runs(last.id))
-      following = past_routing_steps(following, visits) if step_type(last)&.awaits_input?
+      following = past_routing_steps(following, visits) if loop_cannot_stop_after?(last)
       return unless following
 
       count = visits.run_count(following.id)
-      return if count.positive? && !((visits.stored_runs(following.id) || state.key?(visit_key(following.id, count))) && answered_since_its_last_visit?(last))
+      return if count.positive? && !((visits.stored_runs(following.id) || state.key?(visit_key(following.id, count))) && loop_cannot_stop_after?(last))
 
       key = visit_key(following.id, count + 1)
       following.with(id: key) if pending?(following, key, state)
@@ -195,7 +195,7 @@ module EasyFlow
       following if following && step_type(following)&.ends_here?
     end
 
-    def answered_since_its_last_visit?(last)
+    def loop_cannot_stop_after?(last)
       step_type(last)&.awaits_input? || every_loop_waits_for_an_answer?
     end
 

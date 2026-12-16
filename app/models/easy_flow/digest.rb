@@ -128,15 +128,17 @@ module EasyFlow
       walk(state, times)[3].to_a
     end
 
-    def output(state, times = {})
-      ended_setting(state, times, "output")
+    def output(state, times = {}, stored_runs = nil)
+      ended_setting(state, times, "output", stored_runs)
     end
 
-    def end_mark(state, times = {})
-      ended_setting(state, times, "mark")
+    def end_mark(state, times = {}, stored_runs = nil)
+      ended_setting(state, times, "mark", stored_runs)
     end
 
-    def ended_at_end?(state, times = {})
+    def ended_at_end?(state, times = {}, stored_runs = nil)
+      return true if stored_runs && end_after_last(state, times, stored_runs)
+
       ended = nil
       _recorded, waiting, = walk(state, times) { |cursor| ended = cursor }
 
@@ -165,6 +167,14 @@ module EasyFlow
 
     private
 
+    def end_after_last(state, times, stored_runs)
+      return if state.empty? || steps.any? { |node| repeats?(node) }
+
+      last = step(state.keys.last)
+      following = last && successor(last, state.merge(latest_values(state)), CompletedAt.latest(times), stored_runs.call(last.id))
+      following if following && step_type(following)&.ends_here?
+    end
+
     def counted_loop_after_last(state, times, stored_runs, ran_before)
       return if state.empty? || steps.any? { |node| repeats?(node) || step_type(node)&.awaits_input? }
 
@@ -173,9 +183,9 @@ module EasyFlow
       following.id if following && following.id != last.id && ran_before.call(following.id)
     end
 
-    def ended_setting(state, times, name)
-      ended = nil
-      walk(state, times) { |cursor| ended = cursor }
+    def ended_setting(state, times, name, stored_runs)
+      ended = stored_runs && end_after_last(state, times, stored_runs)
+      walk(state, times) { |cursor| ended = cursor } unless ended
 
       ended.config[name].presence if step_type(ended)&.ends_here?
     end

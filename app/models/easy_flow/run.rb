@@ -30,7 +30,8 @@ module EasyFlow
     end
 
     def run_count(step_id)
-      recorded[step_id.to_sym] == { "result" => "passed" } ? 1 : 0
+      value = recorded[step_id.to_sym]
+      value.is_a?(Hash) && %w[passed failed].include?(value["result"]) ? 1 : 0
     end
 
     def completed_at

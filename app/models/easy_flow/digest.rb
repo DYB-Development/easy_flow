@@ -135,10 +135,10 @@ module EasyFlow
       ended.present? && @document.edges_from(ended.id).none?
     end
 
-    def answer_ends_the_run?(visits)
+    def reaches_its_end_after_last?(visits)
       return false unless ends_after_last?(visits)
 
-      step_type(step(visits.state.keys.last))&.awaits_input? || false
+      loop_cannot_stop_after?(step(visits.state.keys.last)) || false
     end
 
     def ready_steps(state, times = {})

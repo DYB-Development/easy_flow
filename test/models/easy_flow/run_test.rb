@@ -88,6 +88,25 @@ module EasyFlow
       assert_match(/run_counts: \{\s*"a"\s*=>\s*3\s*\}/, Run.find(response.id).inspect)
     end
 
+    test "asking a run with 10 recorded steps for its next step does not replay the run from its first step" do
+      routed = []
+      EasyFlow.step(:traced_question) { awaits_input; route { |node, _state| routed << node.id; nil } }
+      ids = (1..11).map { |number| "s#{number}" }
+      flow = Definition.create!(host: "dummy", slug: "long")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "long", "entry" => "s1",
+        "nodes" => ids.map { |id| { "id" => id, "type" => "traced_question" } },
+        "edges" => ids.each_cons(2).map { |from, to| { "from" => from, "to" => to } } }))
+      flow.publish_version(flow.definition_versions.first)
+      response = Run.start(flow)
+      ids.first(10).each { |id| response.record(id, "x") }
+      loaded = Run.find(response.id)
+      routed.clear
+
+      loaded.next_step(loaded.recorded)
+
+      assert_empty routed - [ "s10" ]
+    end
+
     test "saves the time each step visit completed" do
       response = timed_run
 

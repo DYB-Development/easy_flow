@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.61.0] - 2026-12-16
+
+### Changed
+
+- A run finds its next step, its ready steps, whether it ended and its output from its last recorded step and a count of how many times each step has run, instead of replaying every recorded step from the first, so a step report on a 100-step looped run takes about 2 ms instead of 750 ms. Flows with For each boxes still replay.
+- Each recorded visit keeps a `run_count`, and a migration fills it in on runs saved before this version, so a host copies the migration in with `bin/rails easy_flow:install:migrations` and runs it.
+
 ## [0.60.0] - 2026-12-11
 
 ### Added

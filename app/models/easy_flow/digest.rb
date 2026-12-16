@@ -106,11 +106,11 @@ module EasyFlow
       walk(state, times)[1]
     end
 
-    def step_after_last(state, times, run_count)
+    def step_after_last(state, times, run_count, stored_runs)
       return if state.empty? || steps.any? { |node| repeats?(node) }
 
       last = step(state.keys.last)
-      following = last && successor(last, state.merge(latest_values(state)), CompletedAt.latest(times))
+      following = last && successor(last, state.merge(latest_values(state)), CompletedAt.latest(times), stored_runs.call(last.id))
       return unless following
 
       count = run_count.call(following.id)
@@ -344,8 +344,8 @@ module EasyFlow
       step_type(node)&.acts? || false
     end
 
-    def successor(node, state, times = {})
-      return node if step_type(node)&.comes_back?(node, state)
+    def successor(node, state, times = {}, runs = nil)
+      return node if step_type(node)&.comes_back?(node, state, runs)
 
       leaving = @document.edges_from(node.id)
       port = step_type(node)&.route(node, state, times)

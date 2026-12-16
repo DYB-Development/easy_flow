@@ -72,10 +72,14 @@ module EasyFlow
     end
 
     def ended_at_end?
+      return false if waiting_after_last
+
       digest.ended_at_end?(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), visit_summary)
     end
 
     def stopped_on_loop
+      return if waiting_after_last
+
       digest.stopped_on_loop(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), visit_summary)
     end
 
@@ -121,6 +125,10 @@ module EasyFlow
       stored = visits
       @visit_summary = Visits.new(stored) unless @visit_summary&.of?(stored)
       @visit_summary
+    end
+
+    def waiting_after_last
+      digest.step_after_last(visit_summary)
     end
 
     def replayed_next_step(state)

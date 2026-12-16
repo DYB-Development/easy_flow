@@ -211,6 +211,29 @@ module EasyFlow
       assert_equal [ [ true, "success", "bought" ], [ "c" ] ], [ how_it_ended, routed.uniq ]
     end
 
+    test "a run that reached its End step through a routing step gives its output as in 0.60.0, without replaying the run" do
+      routed = []
+      EasyFlow.step(:traced_output_pass) { process { |_node, _state| { "result" => "passed" } }; route { |node, _state| routed << node.id; nil } }
+      EasyFlow.step(:output_gate) { route { |_node, _state| "yes" } }
+      flow = Definition.create!(host: "dummy", slug: "traced-output")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "traced-output", "entry" => "a",
+        "nodes" => %w[a b c].map { |id| { "id" => id, "type" => "traced_output_pass" } } +
+                   [ { "id" => "gate", "type" => "output_gate" },
+                     { "id" => "done", "type" => "terminal", "output" => "bought" },
+                     { "id" => "other", "type" => "terminal", "output" => "declined" } ],
+        "edges" => [ { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "c" }, { "from" => "c", "to" => "gate" },
+                     { "from" => "gate", "to" => "other", "on" => "no" }, { "from" => "gate", "to" => "done", "on" => "yes" } ] }))
+      flow.publish_version(flow.definition_versions.first)
+      response = Run.start(flow)
+      %w[a b c].each { |step| response.record(step, { "result" => "passed" }) }
+      loaded = Run.find(response.id)
+      routed.clear
+
+      output = loaded.output
+
+      assert_equal [ "bought", [ "c" ] ], [ output, routed.uniq ]
+    end
+
     test "saves the time each step visit completed" do
       response = timed_run
 

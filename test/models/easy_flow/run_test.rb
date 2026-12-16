@@ -175,6 +175,24 @@ module EasyFlow
       assert_equal [ "b", [ "c" ] ], [ loaded.stopped_on_loop, routed.uniq ]
     end
 
+    test "a loop with nothing new recorded in its pass stops after that one pass, as in 0.60.0, without replaying the run" do
+      routed = []
+      EasyFlow.step(:traced_single_pass) { process { |_node, _state| { "result" => "passed" } }; route { |node, _state| routed << node.id; nil } }
+      flow = Definition.create!(host: "dummy", slug: "single-pass-circling")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "single-pass-circling", "entry" => "a",
+        "nodes" => %w[a b c].map { |id| { "id" => id, "type" => "traced_single_pass" } },
+        "edges" => [ { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "c" }, { "from" => "c", "to" => "b" } ] }))
+      flow.publish_version(flow.definition_versions.first)
+      response = Run.start(flow)
+      %w[a b c].each { |step| response.record(step, { "result" => "passed" }) }
+      loaded = Run.find(response.id)
+      routed.clear
+
+      following = loaded.next_step(loaded.recorded)
+
+      assert_equal [ nil, [ "c" ] ], [ following&.id, routed.uniq ]
+    end
+
     test "saves the time each step visit completed" do
       response = timed_run
 

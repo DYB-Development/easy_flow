@@ -75,7 +75,7 @@ module EasyFlow
     def ended_at_end?
       return false if waiting_after_last
 
-      digest.ended_at_end?(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), visit_summary)
+      digest.ended_at_end?(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
     end
 
     def stopped_on_loop
@@ -136,8 +136,12 @@ module EasyFlow
       ready_steps.any? { |node| digest.step(node.id) == digest.step(step_id) }
     end
 
+    def fast_visits
+      visit_summary unless recorded_ahead?
+    end
+
     def waiting_after_last
-      digest.step_after_last(visit_summary)
+      fast_visits && digest.step_after_last(fast_visits)
     end
 
     def replayed_next_step(state)

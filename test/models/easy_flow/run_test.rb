@@ -1091,6 +1091,13 @@ module EasyFlow
       assert_equal "a", run.next_step(run.recorded)&.id
     end
 
+    test "does not say it ended at an End step while an earlier step is left unanswered behind a later one recorded first" do
+      run = pinned
+      run.record("b", "yes")
+
+      assert_not run.ended_at_end?
+    end
+
     test "reports the steps walked so far" do
       assert_equal({ "a" => "yes" }, pinned.walked("a" => "yes"))
     end

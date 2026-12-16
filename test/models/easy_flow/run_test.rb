@@ -72,6 +72,13 @@ module EasyFlow
       assert_equal 3, Run.find(response.id).run_count(:a)
     end
 
+    test "inspecting a run shows a count of 3 for a step that has run 3 times" do
+      response = timed_run
+      %w[a a@2 a@3].each { |visit| response.record(visit, { "result" => "passed" }) }
+
+      assert_match(/run_counts: \{\s*"a"\s*=>\s*3\s*\}/, Run.find(response.id).inspect)
+    end
+
     test "saves the time each step visit completed" do
       response = timed_run
 

@@ -55,7 +55,9 @@ module EasyFlow
     end
 
     def next_step(state)
-      digest.next_step(state.transform_keys(&:to_s), completed_at.transform_keys(&:to_s))
+      values = state.transform_keys(&:to_s)
+      times = completed_at.transform_keys(&:to_s)
+      (state == recorded && digest.step_after_last(values, times)) || digest.next_step(values, times)
     end
 
     def ready_steps(state = recorded)

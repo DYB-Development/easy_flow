@@ -130,6 +130,11 @@ module EasyFlow
       counted_loop_after_last(visits, ->(id) { visits.run_count(id).positive? }).present?
     end
 
+    def ends_after_last?(visits)
+      ended = end_after_last(visits)
+      ended.present? && @document.edges_from(ended.id).none?
+    end
+
     def ready_steps(state, times = {})
       walk(state, times)[3].to_a
     end

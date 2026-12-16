@@ -279,6 +279,21 @@ module EasyFlow
       assert_equal [ nil, [ "c" ] ], [ following&.id, routed.uniq ]
     end
 
+    test "a run whose last answered step leads through a routing step to its End step has no ready steps, without replaying the run" do
+      routed = []
+      EasyFlow.step(:traced_final_report) { awaits_input; route { |node, state| routed << node.id; state[node.id]["result"] } }
+      flow = published("final-report", nodes: [ { "id" => "start", "type" => "start" } ] + %w[a b].map { |id| { "id" => id, "type" => "traced_final_report" } } +
+        [ { "id" => "enough", "type" => "compare", "step" => "b", "output" => "pass", "comparison" => "at least", "amount" => 1 }, { "id" => "done", "type" => "terminal" } ],
+        edges: [ { "from" => "start", "to" => "a" }, { "from" => "a", "to" => "b", "on" => "passed" }, { "from" => "b", "to" => "enough", "on" => "passed" },
+                 { "from" => "enough", "to" => "done", "on" => "true" }, { "from" => "enough", "to" => "a", "on" => "false" } ])
+      response = Run.start(flow)
+      %w[a b].each { |step| response.record(step, { "result" => "passed", "pass" => 1 }) }
+      loaded = Run.find(response.id)
+      routed.clear
+
+      assert_equal [ [], [ "b" ] ], [ loaded.ready_steps, routed.uniq ]
+    end
+
     test "a run that ended at an End step says how it ended as in 0.60.0, without replaying the run" do
       routed = []
       EasyFlow.step(:traced_ending_pass) { process { |_node, _state| { "result" => "passed" } }; route { |node, _state| routed << node.id; nil } }

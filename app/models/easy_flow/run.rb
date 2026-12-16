@@ -62,7 +62,7 @@ module EasyFlow
       return replayed_next_step(state) unless state == visit_summary.recorded
       return if digest.loops_after_last?(visit_summary)
 
-      digest.step_after_last(visit_summary) || replayed_next_step(state)
+      digest.step_after_last(visit_summary) || (replayed_next_step(state) unless digest.ends_after_last?(visit_summary))
     end
 
     def ready_steps(state = recorded)

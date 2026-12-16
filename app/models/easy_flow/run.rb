@@ -78,7 +78,7 @@ module EasyFlow
     end
 
     def stopped_on_loop
-      return if waiting_after_last
+      return if waiting_after_last || digest.answer_ends_the_run?(visit_summary)
 
       digest.stopped_on_loop(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), visit_summary)
     end

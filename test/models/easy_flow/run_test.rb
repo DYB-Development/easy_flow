@@ -158,6 +158,23 @@ module EasyFlow
       assert_equal "a@3", loaded.next_step(loaded.recorded)&.id
     end
 
+    test "a loop whose step has a stored run count of 2 is checked for a pass with nothing new from that count, not by counting back through the run" do
+      routed = []
+      EasyFlow.step(:traced_pass) { process { |_node, _state| { "result" => "passed" } }; route { |node, _state| routed << node.id; nil } }
+      flow = Definition.create!(host: "dummy", slug: "counted-circling")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "counted-circling", "entry" => "a",
+        "nodes" => %w[a b c].map { |id| { "id" => id, "type" => "traced_pass" } },
+        "edges" => [ { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "c" }, { "from" => "c", "to" => "b" } ] }))
+      flow.publish_version(flow.definition_versions.first)
+      response = Run.start(flow)
+      visit = { "value" => { "result" => "passed" }, "completed_at" => Time.current.utc.iso8601 }
+      response.update!(recorded: { "a" => visit, "b" => visit.merge("run_count" => 2), "c" => visit.merge("run_count" => 2) })
+      loaded = Run.find(response.id)
+      routed.clear
+
+      assert_equal [ "b", [ "c" ] ], [ loaded.stopped_on_loop, routed.uniq ]
+    end
+
     test "saves the time each step visit completed" do
       response = timed_run
 

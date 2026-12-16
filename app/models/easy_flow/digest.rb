@@ -139,8 +139,8 @@ module EasyFlow
       waiting.nil? && step_type(ended)&.ends_here? || false
     end
 
-    def stopped_on_loop(state, times = {})
-      walk(state, times)[2]
+    def stopped_on_loop(state, times = {}, stored_runs = nil)
+      (stored_runs && counted_loop_after_last(state, times, stored_runs)) || walk(state, times)[2]
     end
 
     def state_on_path(state, times = {})
@@ -160,6 +160,14 @@ module EasyFlow
     end
 
     private
+
+    def counted_loop_after_last(state, times, stored_runs)
+      return if state.empty? || steps.any? { |node| repeats?(node) || step_type(node)&.awaits_input? }
+
+      last = step(state.keys.last)
+      following = last && successor(last, state.merge(latest_values(state)), CompletedAt.latest(times), stored_runs.call(last.id))
+      following.id if following && following.id != last.id && stored_runs.call(following.id).to_i > 1
+    end
 
     def ended_setting(state, times, name)
       ended = nil

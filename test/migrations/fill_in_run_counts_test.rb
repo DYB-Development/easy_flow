@@ -29,5 +29,25 @@ module EasyFlow
 
       assert_equal 3, Run.find(run.id).run_count(:a)
     end
+
+    test "a run saved before the change and waiting on a step gets the same next step after the change is installed, without replaying the run" do
+      routed = []
+      EasyFlow.step(:traced_saved_question) { awaits_input; route { |node, _state| routed << node.id; "again" if node.id == "s5" } }
+      ids = (1..5).map { |number| "s#{number}" }
+      flow = Definition.create!(host: "dummy", slug: "saved-loop")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "saved-loop", "entry" => "s1",
+        "nodes" => ids.map { |id| { "id" => id, "type" => "traced_saved_question" } },
+        "edges" => ids.each_cons(2).map { |from, to| { "from" => from, "to" => to } } + [ { "from" => "s5", "to" => "s1", "on" => "again" } ] }))
+      flow.publish_version(flow.definition_versions.first)
+      run = Run.start(flow)
+      run.update_columns(recorded: (ids + ids.map { |id| "#{id}@2" }).to_h { |visit| [ visit, { "value" => "x" } ] })
+
+      install_the_change
+      loaded = Run.find(run.id)
+      routed.clear
+      following = loaded.next_step(loaded.recorded)
+
+      assert_equal [ "s1@3", [ "s5" ] ], [ following&.id, routed.uniq ]
+    end
   end
 end

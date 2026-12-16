@@ -193,6 +193,24 @@ module EasyFlow
       assert_equal [ nil, [ "c" ] ], [ following&.id, routed.uniq ]
     end
 
+    test "a run that ended at an End step says how it ended as in 0.60.0, without replaying the run" do
+      routed = []
+      EasyFlow.step(:traced_ending_pass) { process { |_node, _state| { "result" => "passed" } }; route { |node, _state| routed << node.id; nil } }
+      flow = Definition.create!(host: "dummy", slug: "traced-ending")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "traced-ending", "entry" => "a",
+        "nodes" => %w[a b c].map { |id| { "id" => id, "type" => "traced_ending_pass" } } + [ { "id" => "done", "type" => "terminal", "output" => "bought", "mark" => "success" } ],
+        "edges" => [ { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "c" }, { "from" => "c", "to" => "done" } ] }))
+      flow.publish_version(flow.definition_versions.first)
+      response = Run.start(flow)
+      %w[a b c].each { |step| response.record(step, { "result" => "passed" }) }
+      loaded = Run.find(response.id)
+      routed.clear
+
+      how_it_ended = [ loaded.ended_at_end?, loaded.end_mark, loaded.output ]
+
+      assert_equal [ [ true, "success", "bought" ], [ "c" ] ], [ how_it_ended, routed.uniq ]
+    end
+
     test "saves the time each step visit completed" do
       response = timed_run
 

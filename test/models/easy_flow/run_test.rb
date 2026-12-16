@@ -107,6 +107,32 @@ module EasyFlow
       assert_empty routed - [ "s10" ]
     end
 
+    test "asking a run with 99 recorded steps for its next step takes about the same time as asking a run with 1 recorded step" do
+      ids = (1..100).map { |number| "s#{number}" }
+      flow = Definition.create!(host: "dummy", slug: "hundred")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "hundred", "entry" => "s1",
+        "nodes" => ids.map { |id| { "id" => id, "type" => "question", "text" => id, "options" => [ "x" ] } },
+        "edges" => ids.each_cons(2).map { |from, to| { "from" => from, "to" => to } } }))
+      flow.publish_version(flow.definition_versions.first)
+      visit = { "value" => "x", "completed_at" => Time.current.utc.iso8601 }
+      short, long = [ 1, 99 ].map do |steps|
+        Run.start(flow).tap { |run| run.update!(recorded: ids.first(steps).index_with { visit }) }.id
+      end
+      seconds_to_ask = lambda do |id|
+        loaded = Run.find(id)
+        loaded.digest
+        state = loaded.recorded
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        loaded.next_step(state)
+        Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+      end
+
+      samples = Array.new(200) { [ seconds_to_ask.call(short), seconds_to_ask.call(long) ] }
+      fastest_short, fastest_long = samples.transpose.map(&:min)
+
+      assert_operator fastest_long, :<, fastest_short * 3
+    end
+
     test "the next step of a run with 10 recorded steps around a loop is computed from its last finished step and its stored run counts alone" do
       routed = []
       EasyFlow.step(:traced_loop_question) { awaits_input; route { |node, _state| routed << node.id; "again" if node.id == "s5" } }

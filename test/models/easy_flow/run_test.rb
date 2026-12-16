@@ -153,6 +153,15 @@ module EasyFlow
       assert_operator hundred, :<, five * 2
     end
 
+    test "recording a finished step on a run with 100 recorded steps takes within twice the time of recording one on a run with 5 recorded steps" do
+      flow = pipeline_flow
+      five, hundred = pipeline_run(flow, 5), pipeline_run(flow, 100)
+      steps = { five.id => "s6", hundred.id => "s1@11" }
+      on_five, on_hundred = fastest_seconds([ five, hundred ]) { |run| run.record(steps.fetch(run.id), { "result" => "passed", "pass" => 11 }) }
+
+      assert_operator on_hundred, :<, on_five * 2
+    end
+
     test "the next step of a run with 10 recorded steps around a loop is computed from its last finished step and its stored run counts alone" do
       routed = []
       EasyFlow.step(:traced_loop_question) { awaits_input; route { |node, _state| routed << node.id; "again" if node.id == "s5" } }

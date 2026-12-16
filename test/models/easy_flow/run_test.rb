@@ -144,6 +144,20 @@ module EasyFlow
       assert_equal "after", loaded.next_step(loaded.recorded)&.id
     end
 
+    test "a loop whose step has a stored run count of 2 takes its next pass from that count, not from counting back through the run" do
+      EasyFlow.step(:counted_loop_question) { awaits_input; route { |node, _state| "again" if node.id == "b" } }
+      flow = Definition.create!(host: "dummy", slug: "counted-loop")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "counted-loop", "entry" => "a",
+        "nodes" => %w[a b].map { |id| { "id" => id, "type" => "counted_loop_question" } },
+        "edges" => [ { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "a", "on" => "again" } ] }))
+      flow.publish_version(flow.definition_versions.first)
+      response = Run.start(flow)
+      2.times { %w[a b].each { |step| response.record(step, { "result" => "passed" }) } }
+      loaded = Run.find(response.id)
+
+      assert_equal "a@3", loaded.next_step(loaded.recorded)&.id
+    end
+
     test "saves the time each step visit completed" do
       response = timed_run
 

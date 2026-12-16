@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.61.1] - 2026-12-16
+
+### Fixed
+
+- A run with a later step recorded before an earlier one, such as a form whose later answers were filled in up front, waits at the earlier step again, as it did before 0.61.0. Such a run finds its next step, ready steps, ending, output and end mark by replaying the run.
+- A run moved onto a newer version that adds a step before the last one it answered waits at the added step.
+- A migration marks runs saved before this version that already hold a step recorded ahead, so a host copies it in with `bin/rails easy_flow:install:migrations` and runs it.
+
 ## [0.61.0] - 2026-12-16
 
 ### Changed

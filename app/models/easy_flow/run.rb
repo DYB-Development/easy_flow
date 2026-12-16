@@ -36,6 +36,12 @@ module EasyFlow
       visits.sum { |visit_id, visit| visit_id.split("@").first == step_id.to_s ? runs_of(visit) : 0 }
     end
 
+    def inspect
+      step_ids = visits.keys.map { |visit_id| visit_id.split("@").first }.uniq
+      run_counts = step_ids.index_with { |step_id| run_count(step_id) }
+      "#{super.delete_suffix(">")}, run_counts: #{run_counts.inspect}>"
+    end
+
     def completed_at
       visits.select { |_step_id, visit| visit["completed_at"] }.to_h { |step_id, visit| [ step_id.to_sym, Time.zone.parse(visit["completed_at"]) ] }
     end

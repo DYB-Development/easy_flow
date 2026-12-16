@@ -20,6 +20,7 @@ module EasyFlow
       visit = { "value" => value, "completed_at" => Time.current.utc.iso8601 }
       runs = Visits.runs_of(visits[step_id.to_s]) + (Visits.finished?(value) ? 1 : 0)
       visit["run_count"] = runs if runs > 1
+      visit["ahead"] = true unless visits.key?(step_id.to_s) || awaited?(step_id)
       update!(recorded: visits.merge(step_id.to_s => visit))
     end
 
@@ -59,7 +60,7 @@ module EasyFlow
     end
 
     def next_step(state)
-      return replayed_next_step(state) unless state == visit_summary.recorded
+      return replayed_next_step(state) unless state == visit_summary.recorded && !recorded_ahead?
       return if digest.loops_after_last?(visit_summary)
 
       digest.step_after_last(visit_summary) || (replayed_next_step(state) unless digest.ends_after_last?(visit_summary))
@@ -125,6 +126,14 @@ module EasyFlow
       stored = visits
       @visit_summary = Visits.new(stored) unless @visit_summary&.of?(stored)
       @visit_summary
+    end
+
+    def recorded_ahead?
+      visits.each_value.any? { |visit| visit["ahead"] }
+    end
+
+    def awaited?(step_id)
+      ready_steps.any? { |node| digest.step(node.id) == digest.step(step_id) }
     end
 
     def waiting_after_last

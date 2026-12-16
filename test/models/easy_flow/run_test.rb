@@ -1084,6 +1084,13 @@ module EasyFlow
       assert_equal "b", pinned.next_step("a" => "yes").id
     end
 
+    test "waits at an earlier step left unanswered when a later step was recorded before it" do
+      run = pinned
+      run.record("b", "yes")
+
+      assert_equal "a", run.next_step(run.recorded)&.id
+    end
+
     test "reports the steps walked so far" do
       assert_equal({ "a" => "yes" }, pinned.walked("a" => "yes"))
     end

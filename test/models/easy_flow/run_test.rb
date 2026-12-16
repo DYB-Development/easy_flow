@@ -107,6 +107,45 @@ module EasyFlow
       assert_empty routed - [ "s10" ]
     end
 
+    def pipeline_flow
+      EasyFlow.step(:reported_step) { awaits_input; waits_until { |_node, _state| false }; route { |node, state| state[node.id].is_a?(Hash) ? state[node.id]["result"] : nil } }
+      ids = (1..10).map { |number| "s#{number}" }
+      published("pipeline", nodes: [ { "id" => "start", "type" => "start" } ] + ids.map { |id| { "id" => id, "type" => "reported_step" } } +
+        [ { "id" => "enough", "type" => "compare", "step" => "s10", "output" => "pass", "comparison" => "at least", "amount" => 20 }, { "id" => "done", "type" => "terminal", "output" => "built" } ],
+        edges: [ { "from" => "start", "to" => "s1" } ] + ids.each_cons(2).map { |from, to| { "from" => from, "to" => to, "on" => "passed" } } +
+          [ { "from" => "s10", "to" => "enough", "on" => "passed" }, { "from" => "enough", "to" => "done", "on" => "true" }, { "from" => "enough", "to" => "s1", "on" => "false" } ])
+    end
+
+    def pipeline_run(flow, steps)
+      visits = (0...steps).to_h do |index|
+        pass = index / 10 + 1
+        id = "s#{index % 10 + 1}"
+        [ pass == 1 ? id : "#{id}@#{pass}", { "value" => { "result" => "passed", "pass" => pass }, "completed_at" => Time.current.utc.iso8601 } ]
+      end
+      Run.start(flow).tap { |run| run.update!(recorded: visits) }
+    end
+
+    def fastest_seconds(runs, samples: 60)
+      originals = runs.map { |run| run.reload.read_attribute(:recorded) }
+      timed = Array.new(samples + 5) do
+        runs.zip(originals).map do |run, original|
+          started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          yield Run.find(run.id)
+          Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+        ensure
+          Run.where(id: run.id).update_all(recorded: original)
+        end
+      end
+      timed.drop(5).transpose.map(&:min)
+    end
+
+    test "asking a run with 99 recorded steps for its next step takes about the same time as asking a run with 1 recorded step" do
+      flow = pipeline_flow
+      short, long = fastest_seconds([ pipeline_run(flow, 1), pipeline_run(flow, 99) ]) { |run| run.next_step(run.recorded) }
+
+      assert_operator long, :<, short * 2
+    end
+
     test "the next step of a run with 10 recorded steps around a loop is computed from its last finished step and its stored run counts alone" do
       routed = []
       EasyFlow.step(:traced_loop_question) { awaits_input; route { |node, _state| routed << node.id; "again" if node.id == "s5" } }

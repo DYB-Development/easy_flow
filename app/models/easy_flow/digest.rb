@@ -106,39 +106,40 @@ module EasyFlow
       walk(state, times)[1]
     end
 
-    def step_after_last(state, times, run_count, stored_runs)
+    def step_after_last(visits)
+      state = visits.state
       return if state.empty? || steps.any? { |node| repeats?(node) }
 
       last = step(state.keys.last)
-      following = last && successor(last, state.merge(latest_values(state)), CompletedAt.latest(times), stored_runs.call(last.id))
+      following = last && successor(last, state.merge(visits.latest_values), visits.latest_completed_at, visits.stored_runs(last.id))
       return unless following
 
-      count = run_count.call(following.id)
-      return if count.positive? && !((stored_runs.call(following.id) || state.key?(visit_key(following.id, count))) && step_type(last)&.awaits_input?)
+      count = visits.run_count(following.id)
+      return if count.positive? && !((visits.stored_runs(following.id) || state.key?(visit_key(following.id, count))) && step_type(last)&.awaits_input?)
 
       key = visit_key(following.id, count + 1)
       following.with(id: key) if pending?(following, key, state)
     end
 
-    def loops_after_last?(state, times, run_count, stored_runs)
-      counted_loop_after_last(state, times, stored_runs, ->(id) { run_count.call(id).positive? }).present?
+    def loops_after_last?(visits)
+      counted_loop_after_last(visits, ->(id) { visits.run_count(id).positive? }).present?
     end
 
     def ready_steps(state, times = {})
       walk(state, times)[3].to_a
     end
 
-    def output(state, times = {}, stored_runs = nil)
-      ended_setting(state, times, "output", stored_runs)
+    def output(state, times = {}, visits = nil)
+      ended_setting(state, times, "output", visits)
     end
 
-    def end_mark(state, times = {}, stored_runs = nil)
-      ended_setting(state, times, "mark", stored_runs)
+    def end_mark(state, times = {}, visits = nil)
+      ended_setting(state, times, "mark", visits)
     end
 
-    def ended_at_end?(state, times = {}, stored_runs = nil)
-      return false if stored_runs && loop_stopped_after_last(state, times, stored_runs)
-      return true if stored_runs && end_after_last(state, times, stored_runs)
+    def ended_at_end?(state, times = {}, visits = nil)
+      return false if visits && loop_stopped_after_last(visits)
+      return true if visits && end_after_last(visits)
 
       ended = nil
       _recorded, waiting, = walk(state, times) { |cursor| ended = cursor }
@@ -146,8 +147,8 @@ module EasyFlow
       waiting.nil? && step_type(ended)&.ends_here? || false
     end
 
-    def stopped_on_loop(state, times = {}, stored_runs = nil)
-      (stored_runs && loop_stopped_after_last(state, times, stored_runs)) || walk(state, times)[2]
+    def stopped_on_loop(state, times = {}, visits = nil)
+      (visits && loop_stopped_after_last(visits)) || walk(state, times)[2]
     end
 
     def state_on_path(state, times = {})
@@ -168,12 +169,13 @@ module EasyFlow
 
     private
 
-    def end_after_last(state, times, stored_runs)
+    def end_after_last(visits)
+      state = visits.state
       return if state.empty? || steps.any? { |node| repeats?(node) }
 
       last = step(state.keys.last)
-      following = last && successor(last, state.merge(latest_values(state)), CompletedAt.latest(times), stored_runs.call(last.id))
-      following = past_routing_steps(following, state, times)
+      following = last && successor(last, state.merge(visits.latest_values), visits.latest_completed_at, visits.stored_runs(last.id))
+      following = past_routing_steps(following, state, visits.latest_completed_at)
       following if following && step_type(following)&.ends_here?
     end
 
@@ -186,23 +188,24 @@ module EasyFlow
       following
     end
 
-    def counted_loop_after_last(state, times, stored_runs, ran_before, through_routing: false)
+    def counted_loop_after_last(visits, ran_before, through_routing: false)
+      state = visits.state
       return if state.empty? || steps.any? { |node| repeats?(node) || step_type(node)&.awaits_input? }
 
       last = step(state.keys.last)
-      following = last && successor(last, state.merge(latest_values(state)), CompletedAt.latest(times), stored_runs.call(last.id))
-      following = past_routing_steps(following, state, times) if through_routing
+      following = last && successor(last, state.merge(visits.latest_values), visits.latest_completed_at, visits.stored_runs(last.id))
+      following = past_routing_steps(following, state, visits.latest_completed_at) if through_routing
       following.id if following && following.id != last.id && ran_before.call(following.id)
     end
 
-    def loop_stopped_after_last(state, times, stored_runs, through_routing: false)
-      counted_loop_after_last(state, times, stored_runs, ->(id) { state.key?(id) || stored_runs.call(id).to_i > 1 }, through_routing:)
+    def loop_stopped_after_last(visits, through_routing: false)
+      counted_loop_after_last(visits, ->(id) { visits.state.key?(id) || visits.stored_runs(id).to_i > 1 }, through_routing: through_routing)
     end
 
-    def ended_setting(state, times, name, stored_runs)
-      return if stored_runs && loop_stopped_after_last(state, times, stored_runs, through_routing: true)
+    def ended_setting(state, times, name, visits)
+      return if visits && loop_stopped_after_last(visits, through_routing: true)
 
-      ended = stored_runs && end_after_last(state, times, stored_runs)
+      ended = visits && end_after_last(visits)
       walk(state, times) { |cursor| ended = cursor } unless ended
 
       ended.config[name].presence if step_type(ended)&.ends_here?
@@ -324,8 +327,7 @@ module EasyFlow
     end
 
     def latest_values(state)
-      state.keys.map { |key| VisitKey.parse(key) }.reject(&:item).group_by(&:step)
-        .transform_values { |visits| state[visits.max_by(&:visit).to_s] }
+      VisitKey.latest_values(state)
     end
 
     def item_values(box, item, pass, state)

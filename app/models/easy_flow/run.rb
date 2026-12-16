@@ -18,7 +18,7 @@ module EasyFlow
 
     def record(step_id, value)
       visit = { "value" => value, "completed_at" => Time.current.utc.iso8601 }
-      runs = runs_of(visits[step_id.to_s]) + (finished?(value) ? 1 : 0)
+      runs = Visits.runs_of(visits[step_id.to_s]) + (Visits.finished?(value) ? 1 : 0)
       visit["run_count"] = runs if runs > 1
       update!(recorded: visits.merge(step_id.to_s => visit))
     end
@@ -29,11 +29,11 @@ module EasyFlow
     end
 
     def recorded
-      visits.to_h { |step_id, visit| [ step_id.to_sym, visit["value"] ] }
+      visit_summary.recorded.dup
     end
 
     def run_count(step_id)
-      visits.sum { |visit_id, visit| visit_id.split("@").first == step_id.to_s ? runs_of(visit) : 0 }
+      visit_summary.run_count(step_id)
     end
 
     def inspect
@@ -55,11 +55,10 @@ module EasyFlow
     end
 
     def next_step(state)
-      values = state.transform_keys(&:to_s)
-      times = completed_at.transform_keys(&:to_s)
-      return if state == recorded && digest.loops_after_last?(values, times, method(:run_count), method(:stored_runs))
+      return replayed_next_step(state) unless state == visit_summary.recorded
+      return if digest.loops_after_last?(visit_summary)
 
-      (state == recorded && digest.step_after_last(values, times, method(:run_count), method(:stored_runs))) || digest.next_step(values, times)
+      digest.step_after_last(visit_summary) || replayed_next_step(state)
     end
 
     def ready_steps(state = recorded)
@@ -67,19 +66,19 @@ module EasyFlow
     end
 
     def ended_at_end?
-      digest.ended_at_end?(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), method(:stored_runs))
+      digest.ended_at_end?(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), visit_summary)
     end
 
     def stopped_on_loop
-      digest.stopped_on_loop(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), method(:stored_runs))
+      digest.stopped_on_loop(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), visit_summary)
     end
 
     def output
-      digest.output(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), method(:stored_runs))
+      digest.output(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), visit_summary)
     end
 
     def end_mark
-      digest.end_mark(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), method(:stored_runs))
+      digest.end_mark(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), visit_summary)
     end
 
     def held_until
@@ -112,19 +111,14 @@ module EasyFlow
 
     private
 
-    def stored_runs(step_id)
-      of_step = visits.select { |visit_id, _visit| visit_id.split("@").first == step_id.to_s }.values
-      of_step.sum { |visit| visit["run_count"] || 1 } if of_step.any? { |visit| visit["run_count"] }
+    def visit_summary
+      stored = visits
+      @visit_summary = Visits.new(stored) unless @visit_summary&.of?(stored)
+      @visit_summary
     end
 
-    def runs_of(visit)
-      return 0 unless visit
-
-      visit["run_count"] || (finished?(visit["value"]) ? 1 : 0)
-    end
-
-    def finished?(value)
-      value.is_a?(Hash) && %w[passed failed].include?(value["result"])
+    def replayed_next_step(state)
+      digest.next_step(state.transform_keys(&:to_s), completed_at.transform_keys(&:to_s))
     end
 
     def visits

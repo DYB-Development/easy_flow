@@ -17,7 +17,10 @@ module EasyFlow
     end
 
     def record(step_id, value)
-      update!(recorded: visits.merge(step_id.to_s => { "value" => value, "completed_at" => Time.current.utc.iso8601 }))
+      visit = { "value" => value, "completed_at" => Time.current.utc.iso8601 }
+      runs = runs_of(visits[step_id.to_s]) + (finished?(value) ? 1 : 0)
+      visit["run_count"] = runs if runs > 1
+      update!(recorded: visits.merge(step_id.to_s => visit))
     end
 
     def move_to(version)
@@ -30,9 +33,7 @@ module EasyFlow
     end
 
     def run_count(step_id)
-      recorded.count do |visit_id, value|
-        visit_id.to_s.split("@").first == step_id.to_s && value.is_a?(Hash) && %w[passed failed].include?(value["result"])
-      end
+      visits.sum { |visit_id, visit| visit_id.split("@").first == step_id.to_s ? runs_of(visit) : 0 }
     end
 
     def completed_at
@@ -100,6 +101,16 @@ module EasyFlow
     end
 
     private
+
+    def runs_of(visit)
+      return 0 unless visit
+
+      visit["run_count"] || (finished?(visit["value"]) ? 1 : 0)
+    end
+
+    def finished?(value)
+      value.is_a?(Hash) && %w[passed failed].include?(value["result"])
+    end
 
     def visits
       read_attribute(:recorded).to_h

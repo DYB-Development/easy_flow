@@ -39,6 +39,416 @@ module EasyFlow
       assert_equal({ "a" => { "value" => "x", "completed_at" => "2026-10-12T09:30:00Z" } }, response.reload.read_attribute(:recorded))
     end
 
+    test "a step with a run count of 0 that finishes with a pass has its run count set to 1" do
+      response = timed_run
+
+      response.record("a", { "result" => "passed" })
+
+      assert_equal 1, response.reload.run_count(:a)
+    end
+
+    test "a step with a run count of 0 that finishes with a failure has its run count set to 1" do
+      response = timed_run
+
+      response.record("a", { "result" => "failed", "reason" => "the lookup timed out" })
+
+      assert_equal 1, response.reload.run_count(:a)
+    end
+
+    test "a step that has run 2 times has its run count set to 3 when it finishes a third run" do
+      response = timed_run
+      response.record("a", { "result" => "passed" })
+      response.record("a@2", { "result" => "passed" })
+
+      response.record("a@3", { "result" => "passed" })
+
+      assert_equal 3, response.reload.run_count(:a)
+    end
+
+    test "a run loaded fresh from storage holds a step's saved run count of 3" do
+      response = timed_run
+      3.times { response.record("a", { "result" => "passed" }) }
+
+      assert_equal 3, Run.find(response.id).run_count(:a)
+    end
+
+    test "inspecting a run shows a count of 3 for a step that has run 3 times" do
+      response = timed_run
+      %w[a a@2 a@3].each { |visit| response.record(visit, { "result" => "passed" }) }
+
+      assert_match(/run_counts: \{\s*"a"\s*=>\s*3\s*\}/, Run.find(response.id).inspect)
+    end
+
+    test "inspecting a run shows a count of 3 for a step that passed once and failed twice" do
+      response = timed_run
+      response.record("a", { "result" => "failed", "reason" => "the lookup timed out" })
+      response.record("a@2", { "result" => "failed", "reason" => "the lookup timed out" })
+      response.record("a@3", { "result" => "passed" })
+
+      assert_match(/run_counts: \{\s*"a"\s*=>\s*3\s*\}/, Run.find(response.id).inspect)
+    end
+
+    test "asking a run with 10 recorded steps for its next step does not replay the run from its first step" do
+      routed = []
+      EasyFlow.step(:traced_question) { awaits_input; route { |node, _state| routed << node.id; nil } }
+      ids = (1..11).map { |number| "s#{number}" }
+      flow = Definition.create!(host: "dummy", slug: "long")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "long", "entry" => "s1",
+        "nodes" => ids.map { |id| { "id" => id, "type" => "traced_question" } },
+        "edges" => ids.each_cons(2).map { |from, to| { "from" => from, "to" => to } } }))
+      flow.publish_version(flow.definition_versions.first)
+      response = Run.start(flow)
+      ids.first(10).each { |id| response.record(id, "x") }
+      loaded = Run.find(response.id)
+      routed.clear
+
+      loaded.next_step(loaded.recorded)
+
+      assert_empty routed - [ "s10" ]
+    end
+
+    def pipeline_flow
+      EasyFlow.step(:reported_step) { awaits_input; waits_until { |_node, _state| false }; route { |node, state| state[node.id].is_a?(Hash) ? state[node.id]["result"] : nil } }
+      ids = (1..10).map { |number| "s#{number}" }
+      published("pipeline", nodes: [ { "id" => "start", "type" => "start" } ] + ids.map { |id| { "id" => id, "type" => "reported_step" } } +
+        [ { "id" => "enough", "type" => "compare", "step" => "s10", "output" => "pass", "comparison" => "at least", "amount" => 20 }, { "id" => "done", "type" => "terminal", "output" => "built" } ],
+        edges: [ { "from" => "start", "to" => "s1" } ] + ids.each_cons(2).map { |from, to| { "from" => from, "to" => to, "on" => "passed" } } +
+          [ { "from" => "s10", "to" => "enough", "on" => "passed" }, { "from" => "enough", "to" => "done", "on" => "true" }, { "from" => "enough", "to" => "s1", "on" => "false" } ])
+    end
+
+    def pipeline_run(flow, steps)
+      visits = (0...steps).to_h do |index|
+        pass = index / 10 + 1
+        id = "s#{index % 10 + 1}"
+        [ pass == 1 ? id : "#{id}@#{pass}", { "value" => { "result" => "passed", "pass" => pass }, "completed_at" => Time.current.utc.iso8601 } ]
+      end
+      Run.start(flow).tap { |run| run.update!(recorded: visits) }
+    end
+
+    def fastest_seconds(runs, samples: 60)
+      originals = runs.map { |run| run.reload.read_attribute(:recorded) }
+      timed = Array.new(samples + 5) do
+        runs.zip(originals).map do |run, original|
+          started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          yield Run.find(run.id)
+          Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+        ensure
+          Run.where(id: run.id).update_all(recorded: original)
+        end
+      end
+      timed.drop(5).transpose.map(&:min)
+    end
+
+    test "asking a run with 99 recorded steps for its next step takes about the same time as asking a run with 1 recorded step" do
+      flow = pipeline_flow
+      short, long = fastest_seconds([ pipeline_run(flow, 1), pipeline_run(flow, 99) ]) { |run| run.next_step(run.recorded) }
+
+      assert_operator long, :<, short * 2
+    end
+
+    test "asking a run with 100 recorded steps for its next step takes within twice the time of asking a run with 5 recorded steps" do
+      flow = pipeline_flow
+      five, hundred = fastest_seconds([ pipeline_run(flow, 5), pipeline_run(flow, 100) ]) { |run| run.next_step(run.recorded) }
+
+      assert_operator hundred, :<, five * 2
+    end
+
+    test "recording a finished step on a run with 100 recorded steps takes within three times the time of recording one on a run with 5 recorded steps" do
+      flow = pipeline_flow
+      five, hundred = pipeline_run(flow, 5), pipeline_run(flow, 100)
+      steps = { five.id => "s6", hundred.id => "s1@11" }
+      on_five, on_hundred = fastest_seconds([ five, hundred ]) { |run| run.record(steps.fetch(run.id), { "result" => "passed", "pass" => 11 }) }
+
+      assert_operator on_hundred, :<, on_five * 3
+    end
+
+    test "recording the hundredth finished step of a run takes within three times the time of recording the first step of a run" do
+      flow = pipeline_flow
+      empty, ninety_nine = pipeline_run(flow, 0), pipeline_run(flow, 99)
+      steps = { empty.id => "s1", ninety_nine.id => "s10@10" }
+      on_first, on_hundredth = fastest_seconds([ empty, ninety_nine ]) { |run| run.record(steps.fetch(run.id), { "result" => "passed", "pass" => 10 }) }
+
+      assert_operator on_hundredth, :<, on_first * 3
+    end
+
+    test "moving on a run with 100 recorded steps takes within twice the time of moving on a run with 5 recorded steps" do
+      flow = pipeline_flow
+      five, hundred = fastest_seconds([ pipeline_run(flow, 5), pipeline_run(flow, 100) ], &:advance)
+
+      assert_operator hundred, :<, five * 2
+    end
+
+    test "asking a run with 100 recorded steps for its ready steps takes within twice the time of asking a run with 5 recorded steps" do
+      flow = pipeline_flow
+      five, hundred = fastest_seconds([ pipeline_run(flow, 5), pipeline_run(flow, 100) ], &:ready_steps)
+
+      assert_operator hundred, :<, five * 2
+    end
+
+    test "the calls a host makes on one step report take within twice the time on a run with 100 recorded steps as on a run with 5 recorded steps" do
+      flow = pipeline_flow
+      five, hundred = pipeline_run(flow, 5), pipeline_run(flow, 100)
+      steps = { five.id => "s6", hundred.id => "s1@11" }
+      on_five, on_hundred = fastest_seconds([ five, hundred ]) do |run|
+        run.record(steps.fetch(run.id), { "result" => "passed", "pass" => 11 })
+        run.advance
+        run.next_step(run.recorded)
+        ended = run.ended_at_end?
+        run.stopped_on_loop
+        run.output if ended
+        run.ready_steps
+      end
+
+      assert_operator on_hundred, :<, on_five * 2
+    end
+
+    test "the next step of a run with 10 recorded steps around a loop is computed from its last finished step and its stored run counts alone" do
+      routed = []
+      EasyFlow.step(:traced_loop_question) { awaits_input; route { |node, _state| routed << node.id; "again" if node.id == "s5" } }
+      ids = (1..5).map { |number| "s#{number}" }
+      flow = Definition.create!(host: "dummy", slug: "long-loop")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "long-loop", "entry" => "s1",
+        "nodes" => ids.map { |id| { "id" => id, "type" => "traced_loop_question" } },
+        "edges" => ids.each_cons(2).map { |from, to| { "from" => from, "to" => to } } + [ { "from" => "s5", "to" => "s1", "on" => "again" } ] }))
+      flow.publish_version(flow.definition_versions.first)
+      response = Run.start(flow)
+      (ids + ids.map { |id| "#{id}@2" }).each { |visit| response.record(visit, { "result" => "passed" }) }
+      loaded = Run.find(response.id)
+      routed.clear
+
+      following = loaded.next_step(loaded.recorded)
+
+      assert_equal [ "s1@3", [ "s5" ] ], [ following&.id, routed.uniq ]
+    end
+
+    test "a retrying step with a stored run count of 2 does not retry on a count of its recorded visits" do
+      publish = lambda do |slug, nodes, edges|
+        Definition.create!(host: "dummy", slug: slug).tap do |flow|
+          flow.publish_version(flow.definition_versions.create!(number: 1, definition: { "slug" => slug, "entry" => "start", "nodes" => nodes, "edges" => edges }))
+        end
+      end
+      quizzes = %w[history science].map { |slug| publish.call(slug, [ { "id" => "start", "type" => "start" }, { "id" => "done", "type" => "terminal" } ], [ { "from" => "start", "to" => "done" } ]) }
+      event = publish.call("event",
+        [ { "id" => "start", "type" => "start" }, { "id" => "play", "type" => "play_flows", "flows" => quizzes.map { |quiz| quiz.id.to_s } },
+          { "id" => "after", "type" => "question", "text" => "Again?", "options" => [ "no" ] } ],
+        [ { "from" => "start", "to" => "play" }, { "from" => "play", "to" => "after" } ])
+      response = Run.start(event)
+      response.update!(recorded: { "play" => { "value" => "ended", "completed_at" => Time.current.utc.iso8601, "run_count" => 2 } })
+      loaded = Run.find(response.id)
+
+      assert_equal "after", loaded.next_step(loaded.recorded)&.id
+    end
+
+    test "a loop whose step has a stored run count of 2 takes its next pass from that count, not from counting back through the run" do
+      EasyFlow.step(:counted_loop_question) { awaits_input; route { |node, _state| "again" if node.id == "b" } }
+      flow = Definition.create!(host: "dummy", slug: "counted-loop")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "counted-loop", "entry" => "a",
+        "nodes" => %w[a b].map { |id| { "id" => id, "type" => "counted_loop_question" } },
+        "edges" => [ { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "a", "on" => "again" } ] }))
+      flow.publish_version(flow.definition_versions.first)
+      response = Run.start(flow)
+      2.times { %w[a b].each { |step| response.record(step, { "result" => "passed" }) } }
+      loaded = Run.find(response.id)
+
+      assert_equal "a@3", loaded.next_step(loaded.recorded)&.id
+    end
+
+    test "a loop whose step has a stored run count of 2 is checked for a pass with nothing new from that count, not by counting back through the run" do
+      routed = []
+      EasyFlow.step(:traced_pass) { process { |_node, _state| { "result" => "passed" } }; route { |node, _state| routed << node.id; nil } }
+      flow = Definition.create!(host: "dummy", slug: "counted-circling")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "counted-circling", "entry" => "a",
+        "nodes" => %w[a b c].map { |id| { "id" => id, "type" => "traced_pass" } },
+        "edges" => [ { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "c" }, { "from" => "c", "to" => "b" } ] }))
+      flow.publish_version(flow.definition_versions.first)
+      response = Run.start(flow)
+      visit = { "value" => { "result" => "passed" }, "completed_at" => Time.current.utc.iso8601 }
+      response.update!(recorded: { "a" => visit, "b" => visit.merge("run_count" => 2), "c" => visit.merge("run_count" => 2) })
+      loaded = Run.find(response.id)
+      routed.clear
+
+      assert_equal [ "b", [ "c" ] ], [ loaded.stopped_on_loop, routed.uniq ]
+    end
+
+    test "a loop with nothing new recorded in its pass stops after that one pass, as in 0.60.0, without replaying the run" do
+      routed = []
+      EasyFlow.step(:traced_single_pass) { process { |_node, _state| { "result" => "passed" } }; route { |node, _state| routed << node.id; nil } }
+      flow = Definition.create!(host: "dummy", slug: "single-pass-circling")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "single-pass-circling", "entry" => "a",
+        "nodes" => %w[a b c].map { |id| { "id" => id, "type" => "traced_single_pass" } },
+        "edges" => [ { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "c" }, { "from" => "c", "to" => "b" } ] }))
+      flow.publish_version(flow.definition_versions.first)
+      response = Run.start(flow)
+      %w[a b c].each { |step| response.record(step, { "result" => "passed" }) }
+      loaded = Run.find(response.id)
+      routed.clear
+
+      following = loaded.next_step(loaded.recorded)
+
+      assert_equal [ nil, [ "c" ] ], [ following&.id, routed.uniq ]
+    end
+
+    test "a run whose last answered step leads through a routing step to its End step has no ready steps, without replaying the run" do
+      routed = []
+      EasyFlow.step(:traced_final_report) { awaits_input; route { |node, state| routed << node.id; state[node.id]["result"] } }
+      flow = published("final-report", nodes: [ { "id" => "start", "type" => "start" } ] + %w[a b].map { |id| { "id" => id, "type" => "traced_final_report" } } +
+        [ { "id" => "enough", "type" => "compare", "step" => "b", "output" => "pass", "comparison" => "at least", "amount" => 1 }, { "id" => "done", "type" => "terminal" } ],
+        edges: [ { "from" => "start", "to" => "a" }, { "from" => "a", "to" => "b", "on" => "passed" }, { "from" => "b", "to" => "enough", "on" => "passed" },
+                 { "from" => "enough", "to" => "done", "on" => "true" }, { "from" => "enough", "to" => "a", "on" => "false" } ])
+      response = Run.start(flow)
+      %w[a b].each { |step| response.record(step, { "result" => "passed", "pass" => 1 }) }
+      loaded = Run.find(response.id)
+      routed.clear
+
+      assert_equal [ [], [ "b" ] ], [ loaded.ready_steps, routed.uniq ]
+    end
+
+    test "a run whose last answered step leads through a routing step to its End step was not stopped by a loop, without replaying the run" do
+      routed = []
+      EasyFlow.step(:traced_ending_answer) { awaits_input; route { |node, state| routed << node.id; state[node.id]["result"] } }
+      flow = published("ending-answer", nodes: [ { "id" => "start", "type" => "start" } ] + %w[a b].map { |id| { "id" => id, "type" => "traced_ending_answer" } } +
+        [ { "id" => "enough", "type" => "compare", "step" => "b", "output" => "pass", "comparison" => "at least", "amount" => 1 }, { "id" => "done", "type" => "terminal" } ],
+        edges: [ { "from" => "start", "to" => "a" }, { "from" => "a", "to" => "b", "on" => "passed" }, { "from" => "b", "to" => "enough", "on" => "passed" },
+                 { "from" => "enough", "to" => "done", "on" => "true" }, { "from" => "enough", "to" => "a", "on" => "false" } ])
+      response = Run.start(flow)
+      %w[a b].each { |step| response.record(step, { "result" => "passed", "pass" => 1 }) }
+      loaded = Run.find(response.id)
+      routed.clear
+
+      assert_equal [ nil, [ "b" ] ], [ loaded.stopped_on_loop, routed.uniq ]
+    end
+
+    test "a loop whose last step acts and leads back to an answered step finds its next step without replaying the run" do
+      routed = []
+      EasyFlow.step(:traced_answer) { awaits_input; route { |node, _state| routed << node.id; nil } }
+      EasyFlow.step(:traced_write) { process { |_node, _state| { "result" => "passed" } }; route { |node, _state| routed << node.id; nil } }
+      flow = published("acting-loop", nodes: [ { "id" => "start", "type" => "start" }, { "id" => "a", "type" => "traced_answer" }, { "id" => "w", "type" => "traced_write" } ],
+        edges: [ { "from" => "start", "to" => "a" }, { "from" => "a", "to" => "w" }, { "from" => "w", "to" => "a" } ])
+      response = Run.start(flow)
+      %w[a w a@2 w@2].each { |visit| response.record(visit, { "result" => "passed" }) }
+      loaded = Run.find(response.id)
+      routed.clear
+
+      following = loaded.next_step(loaded.recorded)
+
+      assert_equal [ "a@3", [ "w" ] ], [ following&.id, routed.uniq ]
+    end
+
+    test "a loop whose last step acts and leads through a routing step back to an answered step finds its next step without replaying the run" do
+      routed = []
+      EasyFlow.step(:traced_routed_answer) { awaits_input; route { |node, _state| routed << node.id; nil } }
+      EasyFlow.step(:traced_routed_write) { process { |_node, _state| { "result" => "passed" } }; route { |node, _state| routed << node.id; nil } }
+      flow = published("acting-routed-loop", nodes: [ { "id" => "start", "type" => "start" }, { "id" => "a", "type" => "traced_routed_answer" }, { "id" => "w", "type" => "traced_routed_write" },
+        { "id" => "enough", "type" => "compare", "step" => "a", "output" => "pass", "comparison" => "at least", "amount" => 3 }, { "id" => "done", "type" => "terminal" } ],
+        edges: [ { "from" => "start", "to" => "a" }, { "from" => "a", "to" => "w" }, { "from" => "w", "to" => "enough" },
+                 { "from" => "enough", "to" => "a", "on" => "false" }, { "from" => "enough", "to" => "done", "on" => "true" } ])
+      response = Run.start(flow)
+      [ [ "a", 1 ], [ "w", 1 ], [ "a@2", 2 ], [ "w@2", 2 ] ].each { |visit, pass| response.record(visit, { "result" => "passed", "pass" => pass }) }
+      loaded = Run.find(response.id)
+      routed.clear
+
+      following = loaded.next_step(loaded.recorded)
+
+      assert_equal [ "a@3", [ "w" ] ], [ following&.id, routed.uniq ]
+    end
+
+    test "a run whose last step acts and leads through a routing step to its End step was not stopped by a loop, without replaying the run" do
+      routed = []
+      EasyFlow.step(:traced_ending_question) { awaits_input; route { |node, _state| routed << node.id; nil } }
+      EasyFlow.step(:traced_ending_write) { process { |_node, _state| { "result" => "passed" } }; route { |node, _state| routed << node.id; nil } }
+      flow = published("acting-ending", nodes: [ { "id" => "start", "type" => "start" }, { "id" => "a", "type" => "traced_ending_question" }, { "id" => "w", "type" => "traced_ending_write" },
+        { "id" => "enough", "type" => "compare", "step" => "w", "output" => "pass", "comparison" => "at least", "amount" => 1 }, { "id" => "done", "type" => "terminal" } ],
+        edges: [ { "from" => "start", "to" => "a" }, { "from" => "a", "to" => "w" }, { "from" => "w", "to" => "enough" },
+                 { "from" => "enough", "to" => "a", "on" => "false" }, { "from" => "enough", "to" => "done", "on" => "true" } ])
+      response = Run.start(flow)
+      response.record("a", "x")
+      response.record("w", { "result" => "passed", "pass" => 1 })
+      loaded = Run.find(response.id)
+      routed.clear
+
+      assert_equal [ nil, [ "w" ] ], [ loaded.stopped_on_loop, routed.uniq ]
+    end
+
+    test "a run that ended at an End step says how it ended as in 0.60.0, without replaying the run" do
+      routed = []
+      EasyFlow.step(:traced_ending_pass) { process { |_node, _state| { "result" => "passed" } }; route { |node, _state| routed << node.id; nil } }
+      flow = Definition.create!(host: "dummy", slug: "traced-ending")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "traced-ending", "entry" => "a",
+        "nodes" => %w[a b c].map { |id| { "id" => id, "type" => "traced_ending_pass" } } + [ { "id" => "done", "type" => "terminal", "output" => "bought", "mark" => "success" } ],
+        "edges" => [ { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "c" }, { "from" => "c", "to" => "done" } ] }))
+      flow.publish_version(flow.definition_versions.first)
+      response = Run.start(flow)
+      %w[a b c].each { |step| response.record(step, { "result" => "passed" }) }
+      loaded = Run.find(response.id)
+      routed.clear
+
+      how_it_ended = [ loaded.ended_at_end?, loaded.end_mark, loaded.output ]
+
+      assert_equal [ [ true, "success", "bought" ], [ "c" ] ], [ how_it_ended, routed.uniq ]
+    end
+
+    test "a run that a loop stopped says how it ended as in 0.60.0, without replaying the run" do
+      routed = []
+      EasyFlow.step(:traced_stopped_pass) { process { |_node, _state| { "result" => "passed" } }; route { |node, _state| routed << node.id; nil } }
+      flow = Definition.create!(host: "dummy", slug: "traced-stopped")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "traced-stopped", "entry" => "a",
+        "nodes" => %w[a b c].map { |id| { "id" => id, "type" => "traced_stopped_pass" } },
+        "edges" => [ { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "c" }, { "from" => "c", "to" => "b" } ] }))
+      flow.publish_version(flow.definition_versions.first)
+      response = Run.start(flow)
+      %w[a b c].each { |step| response.record(step, { "result" => "passed" }) }
+      loaded = Run.find(response.id)
+      routed.clear
+
+      how_it_ended = [ loaded.stopped_on_loop, loaded.ended_at_end?, loaded.end_mark, loaded.output ]
+
+      assert_equal [ [ "b", false, nil, nil ], [ "c" ] ], [ how_it_ended, routed.uniq ]
+    end
+
+    test "a run that a loop stopped through a routing step gives its output as in 0.60.0, without replaying the run" do
+      routed = []
+      EasyFlow.step(:traced_stopped_output_pass) { process { |_node, _state| { "result" => "passed" } }; route { |node, _state| routed << node.id; nil } }
+      EasyFlow.step(:stopped_output_gate) { route { |_node, _state| "again" } }
+      flow = Definition.create!(host: "dummy", slug: "traced-stopped-output")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "traced-stopped-output", "entry" => "a",
+        "nodes" => %w[a b c].map { |id| { "id" => id, "type" => "traced_stopped_output_pass" } } +
+                   [ { "id" => "gate", "type" => "stopped_output_gate" } ],
+        "edges" => [ { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "c" }, { "from" => "c", "to" => "gate" },
+                     { "from" => "gate", "to" => "b", "on" => "again" } ] }))
+      flow.publish_version(flow.definition_versions.first)
+      response = Run.start(flow)
+      %w[a b c].each { |step| response.record(step, { "result" => "passed" }) }
+      loaded = Run.find(response.id)
+      routed.clear
+
+      output = loaded.output
+
+      assert_equal [ nil, [ "c" ] ], [ output, routed.uniq ]
+    end
+
+    test "a run that reached its End step through a routing step gives its output as in 0.60.0, without replaying the run" do
+      routed = []
+      EasyFlow.step(:traced_output_pass) { process { |_node, _state| { "result" => "passed" } }; route { |node, _state| routed << node.id; nil } }
+      EasyFlow.step(:output_gate) { route { |_node, _state| "yes" } }
+      flow = Definition.create!(host: "dummy", slug: "traced-output")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "traced-output", "entry" => "a",
+        "nodes" => %w[a b c].map { |id| { "id" => id, "type" => "traced_output_pass" } } +
+                   [ { "id" => "gate", "type" => "output_gate" },
+                     { "id" => "done", "type" => "terminal", "output" => "bought" },
+                     { "id" => "other", "type" => "terminal", "output" => "declined" } ],
+        "edges" => [ { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "c" }, { "from" => "c", "to" => "gate" },
+                     { "from" => "gate", "to" => "other", "on" => "no" }, { "from" => "gate", "to" => "done", "on" => "yes" } ] }))
+      flow.publish_version(flow.definition_versions.first)
+      response = Run.start(flow)
+      %w[a b c].each { |step| response.record(step, { "result" => "passed" }) }
+      loaded = Run.find(response.id)
+      routed.clear
+
+      output = loaded.output
+
+      assert_equal [ "bought", [ "c" ] ], [ output, routed.uniq ]
+    end
+
     test "saves the time each step visit completed" do
       response = timed_run
 

@@ -32,7 +32,7 @@ module EasyFlow
       while (node = going_on(progress))
         progress.record(node.id, result_of(node, named(progress.recorded), progress.run))
       end
-      waiting = @digest.next_step(named(progress.recorded), named(progress.completed_at))
+      waiting = waiting_step(progress)
       progress.start_inner(waiting) if waiting && starts_a_flow?(waiting)
       progress.ended unless waiting
       tell_held(progress.run)
@@ -72,9 +72,27 @@ module EasyFlow
 
     def going_on(progress)
       state = named(progress.recorded)
-      @digest.ready_steps(state, named(progress.completed_at)).find do |node|
-        goes_on?(node, state, CompletedAt.latest(named(progress.completed_at))) && (progress.saved? || refusal_of(node).nil?)
+      ready_steps(progress, state).find do |node|
+        goes_on?(node, state, latest_times(progress)) && (progress.saved? || refusal_of(node).nil?)
       end
+    end
+
+    def ready_steps(progress, state)
+      return progress.run.ready_steps if progress.run
+
+      @digest.ready_steps(state, named(progress.completed_at))
+    end
+
+    def waiting_step(progress)
+      return progress.run.next_step(progress.run.recorded) if progress.run
+
+      @digest.next_step(named(progress.recorded), named(progress.completed_at))
+    end
+
+    def latest_times(progress)
+      return progress.run.latest_completed_at if progress.run
+
+      CompletedAt.latest(named(progress.completed_at))
     end
 
     def refusal_of(node)

@@ -98,6 +98,10 @@ module EasyFlow
       step_type(node)&.repeats_held_steps? || false
     end
 
+    def repeats_held_steps?
+      steps.any? { |node| repeats?(node) }
+    end
+
     def holder_of(key)
       steps.find { |node| repeats?(node) && Array(node.config["holds"]).include?(VisitKey.parse(key).step) }
     end
@@ -106,27 +110,61 @@ module EasyFlow
       walk(state, times)[1]
     end
 
+    def step_after_last(visits)
+      state = visits.state
+      return if state.empty? || steps.any? { |node| repeats?(node) }
+
+      last = step(state.keys.last)
+      following = last && successor(last, state.merge(visits.latest_values), visits.latest_completed_at, visits.stored_runs(last.id))
+      following = past_routing_steps(following, visits) if loop_cannot_stop_after?(last)
+      return unless following
+
+      count = visits.run_count(following.id)
+      return if count.positive? && !((visits.stored_runs(following.id) || state.key?(visit_key(following.id, count))) && loop_cannot_stop_after?(last))
+
+      key = visit_key(following.id, count + 1)
+      following.with(id: key) if pending?(following, key, state)
+    end
+
+    def loops_after_last?(visits)
+      counted_loop_after_last(visits, ->(id) { visits.run_count(id).positive? }).present?
+    end
+
+    def ends_after_last?(visits)
+      ended = end_after_last(visits)
+      ended.present? && @document.edges_from(ended.id).none?
+    end
+
+    def reaches_its_end_after_last?(visits)
+      return false unless ends_after_last?(visits)
+
+      loop_cannot_stop_after?(step(visits.state.keys.last)) || false
+    end
+
     def ready_steps(state, times = {})
       walk(state, times)[3].to_a
     end
 
-    def output(state, times = {})
-      ended_setting(state, times, "output")
+    def output(state, times = {}, visits = nil)
+      ended_setting(state, times, "output", visits)
     end
 
-    def end_mark(state, times = {})
-      ended_setting(state, times, "mark")
+    def end_mark(state, times = {}, visits = nil)
+      ended_setting(state, times, "mark", visits)
     end
 
-    def ended_at_end?(state, times = {})
+    def ended_at_end?(state, times = {}, visits = nil)
+      return false if visits && loop_stopped_after_last(visits)
+      return true if visits && end_after_last(visits)
+
       ended = nil
       _recorded, waiting, = walk(state, times) { |cursor| ended = cursor }
 
       waiting.nil? && step_type(ended)&.ends_here? || false
     end
 
-    def stopped_on_loop(state, times = {})
-      walk(state, times)[2]
+    def stopped_on_loop(state, times = {}, visits = nil)
+      (visits && loop_stopped_after_last(visits)) || walk(state, times)[2]
     end
 
     def state_on_path(state, times = {})
@@ -147,9 +185,72 @@ module EasyFlow
 
     private
 
-    def ended_setting(state, times, name)
-      ended = nil
-      walk(state, times) { |cursor| ended = cursor }
+    def end_after_last(visits)
+      state = visits.state
+      return if state.empty? || steps.any? { |node| repeats?(node) }
+
+      last = step(state.keys.last)
+      following = last && successor(last, state.merge(visits.latest_values), visits.latest_completed_at, visits.stored_runs(last.id))
+      following = past_routing_steps(following, visits)
+      following if following && step_type(following)&.ends_here?
+    end
+
+    def loop_cannot_stop_after?(last)
+      step_type(last)&.awaits_input? || every_loop_waits_for_an_answer?
+    end
+
+    def every_loop_waits_for_an_answer?
+      @every_loop_waits_for_an_answer = !loop_without_an_answer? if @every_loop_waits_for_an_answer.nil?
+      @every_loop_waits_for_an_answer
+    end
+
+    def loop_without_an_answer?
+      unanswered = steps.reject { |node| step_type(node)&.awaits_input? }
+      return true if unanswered.any? { |node| step_type(node)&.may_come_back? }
+
+      ids = unanswered.map(&:id)
+      loop_among?(@document.edges.select { |edge| ids.include?(edge.from) && ids.include?(edge.to) })
+    end
+
+    def loop_among?(edges)
+      loop do
+        entered = edges.map(&:to)
+        kept = edges.select { |edge| entered.include?(edge.from) }
+        return kept.any? if kept.size == edges.size
+
+        edges = kept
+      end
+    end
+
+    def past_routing_steps(following, visits)
+      state = visits.state
+      steps.size.times do
+        break unless following && !state.key?(following.id) && step_type(following)&.routes? && !pending?(following, following.id, state)
+
+        following = successor(following, state.merge(visits.latest_values), visits.latest_completed_at)
+      end
+      following
+    end
+
+    def counted_loop_after_last(visits, ran_before, through_routing: false)
+      state = visits.state
+      return if state.empty? || steps.any? { |node| repeats?(node) || step_type(node)&.awaits_input? }
+
+      last = step(state.keys.last)
+      following = last && successor(last, state.merge(visits.latest_values), visits.latest_completed_at, visits.stored_runs(last.id))
+      following = past_routing_steps(following, visits) if through_routing
+      following.id if following && following.id != last.id && ran_before.call(following.id)
+    end
+
+    def loop_stopped_after_last(visits, through_routing: false)
+      counted_loop_after_last(visits, ->(id) { visits.state.key?(id) || visits.stored_runs(id).to_i > 1 }, through_routing: through_routing)
+    end
+
+    def ended_setting(state, times, name, visits)
+      return if visits && loop_stopped_after_last(visits, through_routing: true)
+
+      ended = visits && end_after_last(visits)
+      walk(state, times) { |cursor| ended = cursor } unless ended
 
       ended.config[name].presence if step_type(ended)&.ends_here?
     end
@@ -270,8 +371,7 @@ module EasyFlow
     end
 
     def latest_values(state)
-      state.keys.map { |key| VisitKey.parse(key) }.reject(&:item).group_by(&:step)
-        .transform_values { |visits| state[visits.max_by(&:visit).to_s] }
+      VisitKey.latest_values(state)
     end
 
     def item_values(box, item, pass, state)
@@ -330,8 +430,8 @@ module EasyFlow
       step_type(node)&.acts? || false
     end
 
-    def successor(node, state, times = {})
-      return node if step_type(node)&.comes_back?(node, state)
+    def successor(node, state, times = {}, runs = nil)
+      return node if step_type(node)&.comes_back?(node, state, runs)
 
       leaving = @document.edges_from(node.id)
       port = step_type(node)&.route(node, state, times)

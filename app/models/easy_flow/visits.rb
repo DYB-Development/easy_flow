@@ -52,6 +52,7 @@ module EasyFlow
 
     def latest_completed_at
       @latest_completed_at ||= @latest_times.transform_values { |(_number, time)| self.class.time_of(time) }
+      @latest_completed_at.dup
     end
 
     private

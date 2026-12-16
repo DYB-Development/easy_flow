@@ -98,6 +98,10 @@ module EasyFlow
       step_type(node)&.repeats_held_steps? || false
     end
 
+    def repeats_held_steps?
+      steps.any? { |node| repeats?(node) }
+    end
+
     def holder_of(key)
       steps.find { |node| repeats?(node) && Array(node.config["holds"]).include?(VisitKey.parse(key).step) }
     end

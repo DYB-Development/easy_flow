@@ -55,6 +55,16 @@ module EasyFlow
       assert_equal 1, response.reload.run_count(:a)
     end
 
+    test "a step that has run 2 times has its run count set to 3 when it finishes a third run" do
+      response = timed_run
+      response.record("a", { "result" => "passed" })
+      response.record("a@2", { "result" => "passed" })
+
+      response.record("a@3", { "result" => "passed" })
+
+      assert_equal 3, response.reload.run_count(:a)
+    end
+
     test "saves the time each step visit completed" do
       response = timed_run
 

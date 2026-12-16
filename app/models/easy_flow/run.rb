@@ -30,8 +30,9 @@ module EasyFlow
     end
 
     def run_count(step_id)
-      value = recorded[step_id.to_sym]
-      value.is_a?(Hash) && %w[passed failed].include?(value["result"]) ? 1 : 0
+      recorded.count do |visit_id, value|
+        visit_id.to_s.split("@").first == step_id.to_s && value.is_a?(Hash) && %w[passed failed].include?(value["result"])
+      end
     end
 
     def completed_at

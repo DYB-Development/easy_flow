@@ -120,6 +120,10 @@ module EasyFlow
       following.with(id: key) if pending?(following, key, state)
     end
 
+    def loops_after_last?(state, times, run_count, stored_runs)
+      counted_loop_after_last(state, times, stored_runs, ->(id) { run_count.call(id).positive? }).present?
+    end
+
     def ready_steps(state, times = {})
       walk(state, times)[3].to_a
     end
@@ -140,7 +144,7 @@ module EasyFlow
     end
 
     def stopped_on_loop(state, times = {}, stored_runs = nil)
-      (stored_runs && counted_loop_after_last(state, times, stored_runs)) || walk(state, times)[2]
+      (stored_runs && counted_loop_after_last(state, times, stored_runs, ->(id) { stored_runs.call(id).to_i > 1 })) || walk(state, times)[2]
     end
 
     def state_on_path(state, times = {})
@@ -161,12 +165,12 @@ module EasyFlow
 
     private
 
-    def counted_loop_after_last(state, times, stored_runs)
+    def counted_loop_after_last(state, times, stored_runs, ran_before)
       return if state.empty? || steps.any? { |node| repeats?(node) || step_type(node)&.awaits_input? }
 
       last = step(state.keys.last)
       following = last && successor(last, state.merge(latest_values(state)), CompletedAt.latest(times), stored_runs.call(last.id))
-      following.id if following && following.id != last.id && stored_runs.call(following.id).to_i > 1
+      following.id if following && following.id != last.id && ran_before.call(following.id)
     end
 
     def ended_setting(state, times, name)

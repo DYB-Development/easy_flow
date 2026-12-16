@@ -65,6 +65,13 @@ module EasyFlow
       assert_equal 3, response.reload.run_count(:a)
     end
 
+    test "a run loaded fresh from storage holds a step's saved run count of 3" do
+      response = timed_run
+      3.times { response.record("a", { "result" => "passed" }) }
+
+      assert_equal 3, Run.find(response.id).run_count(:a)
+    end
+
     test "saves the time each step visit completed" do
       response = timed_run
 

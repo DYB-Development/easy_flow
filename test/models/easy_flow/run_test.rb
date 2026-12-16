@@ -107,6 +107,25 @@ module EasyFlow
       assert_empty routed - [ "s10" ]
     end
 
+    test "the next step of a run with 10 recorded steps around a loop is computed from its last finished step and its stored run counts alone" do
+      routed = []
+      EasyFlow.step(:traced_loop_question) { awaits_input; route { |node, _state| routed << node.id; "again" if node.id == "s5" } }
+      ids = (1..5).map { |number| "s#{number}" }
+      flow = Definition.create!(host: "dummy", slug: "long-loop")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "long-loop", "entry" => "s1",
+        "nodes" => ids.map { |id| { "id" => id, "type" => "traced_loop_question" } },
+        "edges" => ids.each_cons(2).map { |from, to| { "from" => from, "to" => to } } + [ { "from" => "s5", "to" => "s1", "on" => "again" } ] }))
+      flow.publish_version(flow.definition_versions.first)
+      response = Run.start(flow)
+      (ids + ids.map { |id| "#{id}@2" }).each { |visit| response.record(visit, { "result" => "passed" }) }
+      loaded = Run.find(response.id)
+      routed.clear
+
+      following = loaded.next_step(loaded.recorded)
+
+      assert_equal [ "s1@3", [ "s5" ] ], [ following&.id, routed.uniq ]
+    end
+
     test "saves the time each step visit completed" do
       response = timed_run
 

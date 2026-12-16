@@ -270,6 +270,19 @@ module EasyFlow
       assert_equal [ "b", [ "c" ] ], [ loaded.stopped_on_loop, routed.uniq ]
     end
 
+    test "a loop is not said to have stopped a run while an earlier step is left unrun behind later ones recorded first" do
+      EasyFlow.step(:ahead_pass) { process { |_node, _state| { "result" => "passed" } } }
+      flow = Definition.create!(host: "dummy", slug: "ahead-circling")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "ahead-circling", "entry" => "a",
+        "nodes" => %w[a b c].map { |id| { "id" => id, "type" => "ahead_pass" } },
+        "edges" => [ { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "c" }, { "from" => "c", "to" => "b" } ] }))
+      flow.publish_version(flow.definition_versions.first)
+      response = Run.start(flow)
+      %w[b c].each { |step| response.record(step, { "result" => "passed" }) }
+
+      assert_nil response.stopped_on_loop
+    end
+
     test "a loop with nothing new recorded in its pass stops after that one pass, as in 0.60.0, without replaying the run" do
       routed = []
       EasyFlow.step(:traced_single_pass) { process { |_node, _state| { "result" => "passed" } }; route { |node, _state| routed << node.id; nil } }

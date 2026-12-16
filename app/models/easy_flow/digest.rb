@@ -137,6 +137,7 @@ module EasyFlow
     end
 
     def ended_at_end?(state, times = {}, stored_runs = nil)
+      return false if stored_runs && loop_stopped_after_last(state, times, stored_runs)
       return true if stored_runs && end_after_last(state, times, stored_runs)
 
       ended = nil
@@ -146,7 +147,7 @@ module EasyFlow
     end
 
     def stopped_on_loop(state, times = {}, stored_runs = nil)
-      (stored_runs && counted_loop_after_last(state, times, stored_runs, ->(id) { stored_runs.call(id).to_i > 1 })) || walk(state, times)[2]
+      (stored_runs && loop_stopped_after_last(state, times, stored_runs)) || walk(state, times)[2]
     end
 
     def state_on_path(state, times = {})
@@ -188,7 +189,13 @@ module EasyFlow
       following.id if following && following.id != last.id && ran_before.call(following.id)
     end
 
+    def loop_stopped_after_last(state, times, stored_runs)
+      counted_loop_after_last(state, times, stored_runs, ->(id) { state.key?(id) || stored_runs.call(id).to_i > 1 })
+    end
+
     def ended_setting(state, times, name, stored_runs)
+      return if stored_runs && loop_stopped_after_last(state, times, stored_runs)
+
       ended = stored_runs && end_after_last(state, times, stored_runs)
       walk(state, times) { |cursor| ended = cursor } unless ended
 

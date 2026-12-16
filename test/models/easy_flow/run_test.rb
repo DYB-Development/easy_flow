@@ -126,6 +126,24 @@ module EasyFlow
       assert_equal [ "s1@3", [ "s5" ] ], [ following&.id, routed.uniq ]
     end
 
+    test "a retrying step with a stored run count of 2 does not retry on a count of its recorded visits" do
+      publish = lambda do |slug, nodes, edges|
+        Definition.create!(host: "dummy", slug: slug).tap do |flow|
+          flow.publish_version(flow.definition_versions.create!(number: 1, definition: { "slug" => slug, "entry" => "start", "nodes" => nodes, "edges" => edges }))
+        end
+      end
+      quizzes = %w[history science].map { |slug| publish.call(slug, [ { "id" => "start", "type" => "start" }, { "id" => "done", "type" => "terminal" } ], [ { "from" => "start", "to" => "done" } ]) }
+      event = publish.call("event",
+        [ { "id" => "start", "type" => "start" }, { "id" => "play", "type" => "play_flows", "flows" => quizzes.map { |quiz| quiz.id.to_s } },
+          { "id" => "after", "type" => "question", "text" => "Again?", "options" => [ "no" ] } ],
+        [ { "from" => "start", "to" => "play" }, { "from" => "play", "to" => "after" } ])
+      response = Run.start(event)
+      response.update!(recorded: { "play" => { "value" => "ended", "completed_at" => Time.current.utc.iso8601, "run_count" => 2 } })
+      loaded = Run.find(response.id)
+
+      assert_equal "after", loaded.next_step(loaded.recorded)&.id
+    end
+
     test "saves the time each step visit completed" do
       response = timed_run
 

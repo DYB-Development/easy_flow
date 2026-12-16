@@ -80,8 +80,8 @@ module EasyFlow
       @hold&.call(node, state, times)
     end
 
-    def comes_back?(node, state)
-      @return_rule&.call(node, state) || false
+    def comes_back?(node, state, runs = nil)
+      @return_rule&.call(node, state, runs) || false
     end
 
     def name_of(node)

@@ -173,28 +173,34 @@ module EasyFlow
 
       last = step(state.keys.last)
       following = last && successor(last, state.merge(latest_values(state)), CompletedAt.latest(times), stored_runs.call(last.id))
-      steps.size.times do
-        break unless following && step_type(following)&.routes? && !pending?(following, following.id, state)
-
-        following = successor(following, state.merge(latest_values(state)), CompletedAt.latest(times))
-      end
+      following = past_routing_steps(following, state, times)
       following if following && step_type(following)&.ends_here?
     end
 
-    def counted_loop_after_last(state, times, stored_runs, ran_before)
+    def past_routing_steps(following, state, times)
+      steps.size.times do
+        break unless following && !state.key?(following.id) && step_type(following)&.routes? && !pending?(following, following.id, state)
+
+        following = successor(following, state.merge(latest_values(state)), CompletedAt.latest(times))
+      end
+      following
+    end
+
+    def counted_loop_after_last(state, times, stored_runs, ran_before, through_routing: false)
       return if state.empty? || steps.any? { |node| repeats?(node) || step_type(node)&.awaits_input? }
 
       last = step(state.keys.last)
       following = last && successor(last, state.merge(latest_values(state)), CompletedAt.latest(times), stored_runs.call(last.id))
+      following = past_routing_steps(following, state, times) if through_routing
       following.id if following && following.id != last.id && ran_before.call(following.id)
     end
 
-    def loop_stopped_after_last(state, times, stored_runs)
-      counted_loop_after_last(state, times, stored_runs, ->(id) { state.key?(id) || stored_runs.call(id).to_i > 1 })
+    def loop_stopped_after_last(state, times, stored_runs, through_routing: false)
+      counted_loop_after_last(state, times, stored_runs, ->(id) { state.key?(id) || stored_runs.call(id).to_i > 1 }, through_routing:)
     end
 
     def ended_setting(state, times, name, stored_runs)
-      return if stored_runs && loop_stopped_after_last(state, times, stored_runs)
+      return if stored_runs && loop_stopped_after_last(state, times, stored_runs, through_routing: true)
 
       ended = stored_runs && end_after_last(state, times, stored_runs)
       walk(state, times) { |cursor| ended = cursor } unless ended

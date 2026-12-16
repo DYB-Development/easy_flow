@@ -112,6 +112,7 @@ module EasyFlow
 
       last = step(state.keys.last)
       following = last && successor(last, state.merge(visits.latest_values), visits.latest_completed_at, visits.stored_runs(last.id))
+      following = past_routing_steps(following, visits) if step_type(last)&.awaits_input?
       return unless following
 
       count = visits.run_count(following.id)
@@ -175,15 +176,16 @@ module EasyFlow
 
       last = step(state.keys.last)
       following = last && successor(last, state.merge(visits.latest_values), visits.latest_completed_at, visits.stored_runs(last.id))
-      following = past_routing_steps(following, state, visits.latest_completed_at)
+      following = past_routing_steps(following, visits)
       following if following && step_type(following)&.ends_here?
     end
 
-    def past_routing_steps(following, state, times)
+    def past_routing_steps(following, visits)
+      state = visits.state
       steps.size.times do
         break unless following && !state.key?(following.id) && step_type(following)&.routes? && !pending?(following, following.id, state)
 
-        following = successor(following, state.merge(latest_values(state)), CompletedAt.latest(times))
+        following = successor(following, state.merge(visits.latest_values), visits.latest_completed_at)
       end
       following
     end
@@ -194,7 +196,7 @@ module EasyFlow
 
       last = step(state.keys.last)
       following = last && successor(last, state.merge(visits.latest_values), visits.latest_completed_at, visits.stored_runs(last.id))
-      following = past_routing_steps(following, state, visits.latest_completed_at) if through_routing
+      following = past_routing_steps(following, visits) if through_routing
       following.id if following && following.id != last.id && ran_before.call(following.id)
     end
 

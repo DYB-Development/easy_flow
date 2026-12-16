@@ -29,6 +29,10 @@ module EasyFlow
       visits.to_h { |step_id, visit| [ step_id.to_sym, visit["value"] ] }
     end
 
+    def run_count(step_id)
+      recorded[step_id.to_sym] == { "result" => "passed" } ? 1 : 0
+    end
+
     def completed_at
       visits.select { |_step_id, visit| visit["completed_at"] }.to_h { |step_id, visit| [ step_id.to_sym, Time.zone.parse(visit["completed_at"]) ] }
     end

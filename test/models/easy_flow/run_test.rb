@@ -39,6 +39,14 @@ module EasyFlow
       assert_equal({ "a" => { "value" => "x", "completed_at" => "2026-10-12T09:30:00Z" } }, response.reload.read_attribute(:recorded))
     end
 
+    test "a step with a run count of 0 that finishes with a pass has its run count set to 1" do
+      response = timed_run
+
+      response.record("a", { "result" => "passed" })
+
+      assert_equal 1, response.reload.run_count(:a)
+    end
+
     test "saves the time each step visit completed" do
       response = timed_run
 

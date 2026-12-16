@@ -661,6 +661,17 @@ module EasyFlow
       assert_equal "bought", response.output
     end
 
+    test "gives no output while an earlier step is left unanswered behind a later one recorded first" do
+      flow = published("sale-out-of-order",
+        nodes: [ { "id" => "start", "type" => "start" }, { "id" => "a", "type" => "question", "text" => "Buy?", "options" => [ "yes" ] },
+                 { "id" => "b", "type" => "question", "text" => "Pay?", "options" => [ "yes" ] }, { "id" => "done", "type" => "terminal", "output" => "bought" } ],
+        edges: [ { "from" => "start", "to" => "a" }, { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "done" } ])
+      response = Run.start(flow)
+      response.record("b", "yes")
+
+      assert_nil response.output
+    end
+
     test "pins to a chosen published version when started on one" do
       flow = Definition.create!(host: "dummy", slug: "choice")
       first = flow.definition_versions.create!(number: 1, definition: { "slug" => "choice" })

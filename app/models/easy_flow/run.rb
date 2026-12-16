@@ -85,7 +85,7 @@ module EasyFlow
     end
 
     def output
-      digest.output(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), visit_summary)
+      digest.output(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
     end
 
     def end_mark

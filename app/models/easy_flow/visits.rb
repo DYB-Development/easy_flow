@@ -50,6 +50,14 @@ module EasyFlow
       @latest_values ||= VisitKey.latest_values(state)
     end
 
+    def routing_state
+      state.merge(latest_values)
+    end
+
+    def last_key
+      state.keys.last
+    end
+
     def latest_completed_at
       @latest_completed_at ||= @latest_times.transform_values { |(_number, time)| self.class.time_of(time) }
       @latest_completed_at.dup

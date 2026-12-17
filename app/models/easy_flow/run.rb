@@ -18,10 +18,14 @@ module EasyFlow
 
     def record(step_id, value)
       visit = { "value" => value, "completed_at" => Time.current.utc.iso8601 }
-      runs = Visits.runs_of(visits[step_id.to_s]) + (Visits.finished?(value) ? 1 : 0)
+      runs = Visits.runs_of(stored_visits[step_id.to_s]) + (Visits.finished?(value) ? 1 : 0)
       visit["run_count"] = runs if runs > 1
-      visit["ahead"] = true unless visits.key?(step_id.to_s) || awaited?(step_id)
-      update!(recorded: visits.merge(step_id.to_s => visit))
+      visit["ahead"] = true unless stored_visits.key?(step_id.to_s) || awaited?(step_id)
+      update!(recorded: stored_visits.merge(step_id.to_s => visit))
+    end
+
+    def stored_visits
+      read_attribute(:recorded).to_h
     end
 
     def store_visits(stored)
@@ -31,7 +35,7 @@ module EasyFlow
     def move_to(version)
       update!(definition_version: version)
       @digest = nil
-      update!(recorded: visits.transform_values { |visit| visit.merge("ahead" => true) }) unless walked(recorded).keys == visits.keys
+      update!(recorded: stored_visits.transform_values { |visit| visit.merge("ahead" => true) }) unless walked(recorded).keys == stored_visits.keys
     end
 
     def recorded
@@ -43,7 +47,7 @@ module EasyFlow
     end
 
     def inspect
-      step_ids = visits.keys.map { |visit_id| visit_id.split("@").first }.uniq
+      step_ids = stored_visits.keys.map { |visit_id| visit_id.split("@").first }.uniq
       run_counts = step_ids.index_with { |step_id| run_count(step_id) }
       "#{super.delete_suffix(">")}, run_counts: #{run_counts.inspect}>"
     end
@@ -53,7 +57,7 @@ module EasyFlow
     end
 
     def completed_at
-      visits.select { |_step_id, visit| visit["completed_at"] }.to_h { |step_id, visit| [ step_id.to_sym, Time.zone.parse(visit["completed_at"]) ] }
+      stored_visits.select { |_step_id, visit| visit["completed_at"] }.to_h { |step_id, visit| [ step_id.to_sym, Time.zone.parse(visit["completed_at"]) ] }
     end
 
     def advance
@@ -118,7 +122,7 @@ module EasyFlow
 
     def discard_last
       last = walked(recorded).keys.map(&:to_sym).last
-      update!(recorded: visits.except(last.to_s)) if last
+      update!(recorded: stored_visits.except(last.to_s)) if last
     end
 
     def pinned_steps
@@ -128,13 +132,13 @@ module EasyFlow
     private
 
     def visit_summary
-      stored = visits
+      stored = stored_visits
       @visit_summary = Visits.new(stored) unless @visit_summary&.of?(stored)
       @visit_summary
     end
 
     def recorded_ahead?
-      visits.each_value.any? { |visit| visit["ahead"] }
+      stored_visits.each_value.any? { |visit| visit["ahead"] }
     end
 
     def awaited?(step_id)
@@ -153,9 +157,6 @@ module EasyFlow
       digest.next_step(state.transform_keys(&:to_s), completed_at.transform_keys(&:to_s))
     end
 
-    def visits
-      read_attribute(:recorded).to_h
-    end
 
     def started_on_a_published_version
       errors.add(:definition_version, "must be a published version of the flow") unless definition_version&.flow_id == flow_id && (definition_version.live? || definition_version.superseded?)

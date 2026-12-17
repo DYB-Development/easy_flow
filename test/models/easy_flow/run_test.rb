@@ -36,7 +36,7 @@ module EasyFlow
 
       travel_to(Time.zone.local(2026, 10, 12, 9, 30)) { response.record("a", "x") }
 
-      assert_equal({ "a" => { "value" => "x", "completed_at" => "2026-10-12T09:30:00Z" } }, response.reload.read_attribute(:recorded))
+      assert_equal({ "a" => { "value" => "x", "completed_at" => "2026-10-12T09:30:00Z" } }, response.reload.stored_visits)
     end
 
     test "a step with a run count of 0 that finishes with a pass has its run count set to 1" do
@@ -122,18 +122,18 @@ module EasyFlow
         id = "s#{index % 10 + 1}"
         [ pass == 1 ? id : "#{id}@#{pass}", { "value" => { "result" => "passed", "pass" => pass }, "completed_at" => Time.current.utc.iso8601 } ]
       end
-      Run.start(flow).tap { |run| run.update!(recorded: visits) }
+      Run.start(flow).tap { |run| run.store_visits(visits) }
     end
 
     def fastest_seconds(runs, samples: 60)
-      originals = runs.map { |run| run.reload.read_attribute(:recorded) }
+      originals = runs.map { |run| run.reload.stored_visits }
       timed = Array.new(samples + 5) do
         runs.zip(originals).map do |run, original|
           started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
           yield Run.find(run.id)
           Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
         ensure
-          Run.where(id: run.id).update_all(recorded: original)
+          Run.find(run.id).store_visits(original)
         end
       end
       timed.drop(5).transpose.map(&:min)
@@ -233,7 +233,7 @@ module EasyFlow
           { "id" => "after", "type" => "question", "text" => "Again?", "options" => [ "no" ] } ],
         [ { "from" => "start", "to" => "play" }, { "from" => "play", "to" => "after" } ])
       response = Run.start(event)
-      response.update!(recorded: { "play" => { "value" => "ended", "completed_at" => Time.current.utc.iso8601, "run_count" => 2 } })
+      response.store_visits({ "play" => { "value" => "ended", "completed_at" => Time.current.utc.iso8601, "run_count" => 2 } })
       loaded = Run.find(response.id)
 
       assert_equal "after", loaded.next_step(loaded.recorded)&.id
@@ -263,7 +263,7 @@ module EasyFlow
       flow.publish_version(flow.definition_versions.first)
       response = Run.start(flow)
       visit = { "value" => { "result" => "passed" }, "completed_at" => Time.current.utc.iso8601 }
-      response.update!(recorded: { "a" => visit, "b" => visit.merge("run_count" => 2), "c" => visit.merge("run_count" => 2) })
+      response.store_visits({ "a" => visit, "b" => visit.merge("run_count" => 2), "c" => visit.merge("run_count" => 2) })
       loaded = Run.find(response.id)
       routed.clear
 

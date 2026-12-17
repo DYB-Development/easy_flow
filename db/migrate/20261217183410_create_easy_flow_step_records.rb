@@ -17,15 +17,13 @@ class CreateEasyFlowStepRecords < ActiveRecord::Migration[8.1]
       t.index [ :run_id, :step ]
     end
 
-    change_table :easy_flow_runs, bulk: true do |t|
-      t.boolean :steps_kept, null: false, default: false
-      t.json :step_summary
-      t.string :next_step_key
-      t.json :ready_step_keys
-      t.boolean :ended_at_end, null: false, default: false
-      t.string :loop_stopped_at
-      t.json :ending_output
-      t.json :ending_mark
-    end
+    add_column :easy_flow_runs, :steps_kept, :boolean, null: false, default: false
+    add_column :easy_flow_runs, :step_summary, :json
+    add_column :easy_flow_runs, :next_step_key, :string
+    add_column :easy_flow_runs, :ready_step_keys, :json
+    add_column :easy_flow_runs, :ended_at_end, :boolean, null: false, default: false
+    add_column :easy_flow_runs, :loop_stopped_at, :string
+    add_column :easy_flow_runs, :ending_output, :json
+    add_column :easy_flow_runs, :ending_mark, :json
   end
 end

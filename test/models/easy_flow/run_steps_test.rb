@@ -25,5 +25,13 @@ module EasyFlow
     test "a run with 5 recorded steps reads back the same values as its whole recorded history" do
       assert_equal (1..5).map { |number| { "answer" => "answer #{number}" } }, Run.find(five_step_run.id).recorded.values
     end
+
+    test "a run given whole visits to store reads them back as its recorded steps" do
+      run = Run.start(five_step_flow)
+
+      run.store_visits("s1" => { "value" => "x", "completed_at" => "2026-12-01T09:30:00Z" }, "s2" => { "value" => "y" })
+
+      assert_equal({ s1: "x", s2: "y" }, Run.find(run.id).recorded)
+    end
   end
 end

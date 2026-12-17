@@ -24,6 +24,10 @@ module EasyFlow
       update!(recorded: visits.merge(step_id.to_s => visit))
     end
 
+    def store_visits(stored)
+      update!(recorded: stored)
+    end
+
     def move_to(version)
       update!(definition_version: version)
       @digest = nil

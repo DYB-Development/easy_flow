@@ -141,14 +141,14 @@ module EasyFlow
 
     test "asking a run with 99 recorded steps for its next step takes about the same time as asking a run with 1 recorded step" do
       flow = pipeline_flow
-      short, long = fastest_seconds([ pipeline_run(flow, 1), pipeline_run(flow, 99) ]) { |run| run.next_step(run.recorded) }
+      short, long = fastest_seconds([ pipeline_run(flow, 1), pipeline_run(flow, 99) ]) { |run| run.next_step }
 
       assert_operator long, :<, short * 2
     end
 
     test "asking a run with 100 recorded steps for its next step takes within twice the time of asking a run with 5 recorded steps" do
       flow = pipeline_flow
-      five, hundred = fastest_seconds([ pipeline_run(flow, 5), pipeline_run(flow, 100) ]) { |run| run.next_step(run.recorded) }
+      five, hundred = fastest_seconds([ pipeline_run(flow, 5), pipeline_run(flow, 100) ]) { |run| run.next_step }
 
       assert_operator hundred, :<, five * 2
     end
@@ -192,7 +192,7 @@ module EasyFlow
       on_five, on_hundred = fastest_seconds([ five, hundred ]) do |run|
         run.record(steps.fetch(run.id), { "result" => "passed", "pass" => 11 })
         run.advance
-        run.next_step(run.recorded)
+        run.next_step
         ended = run.ended_at_end?
         run.stopped_on_loop
         run.output if ended

@@ -11,6 +11,9 @@ module EasyFlow
     belongs_to :owner, polymorphic: true, optional: true
     belongs_to :parent_run, class_name: "EasyFlow::Run", optional: true
     has_many :inner_runs, class_name: "EasyFlow::Run", foreign_key: :parent_run_id, inverse_of: :parent_run, dependent: :nullify
+    has_many :step_records, class_name: "EasyFlow::StepRecord", dependent: :delete_all
+
+    VISIT_COLUMNS = %w[key outputs completed_at visit_run_count ahead].freeze
 
     validate :started_on_a_published_version, on: :create
     before_create :start_keeping_answers
@@ -25,24 +28,39 @@ module EasyFlow
       runs = Visits.runs_of(stored_visits[step_id.to_s]) + (Visits.finished?(value) ? 1 : 0)
       visit["run_count"] = runs if runs > 1
       visit["ahead"] = true unless stored_visits.key?(step_id.to_s) || awaited?(step_id)
-      update!(recorded: stored_visits.merge(step_id.to_s => visit))
+      return update!(recorded: stored_visits.merge(step_id.to_s => visit)) unless keeps_answers?
+
+      write_visit(step_id.to_s, visit)
       keep_answers
     end
 
     def stored_visits
-      read_attribute(:recorded).to_h
+      return read_attribute(:recorded).to_h unless keeps_answers?
+
+      @stored_visits ||= step_records.order(:position).pluck(*VISIT_COLUMNS).to_h { |key, *columns| [ key, visit_of(*columns) ] }
     end
 
     def store_visits(stored)
-      update!(recorded: stored)
-      keep_answers
+      transaction do
+        update_columns(steps_kept: true, recorded: nil)
+        step_records.delete_all
+        @stored_visits = {}
+        stored.each { |key, visit| write_visit(key.to_s, visit) }
+        keep_answers
+      end
+    end
+
+    def reload(...)
+      @stored_visits = nil
+      super
     end
 
     def move_to(version)
       update!(definition_version: version)
       @digest = nil
-      update!(recorded: stored_visits.transform_values { |visit| visit.merge("ahead" => true) }) unless walked(recorded).keys == stored_visits.keys
-      keep_answers
+      return keep_answers if walked(recorded).keys == stored_visits.keys
+
+      store_visits(stored_visits.transform_values { |visit| visit.merge("ahead" => true) })
     end
 
     def recorded
@@ -124,8 +142,7 @@ module EasyFlow
 
     def discard_last
       last = walked(recorded).keys.map(&:to_sym).last
-      update!(recorded: stored_visits.except(last.to_s)) if last
-      keep_answers
+      store_visits(stored_visits.except(last.to_s)) if last
     end
 
     def pinned_steps
@@ -148,6 +165,24 @@ module EasyFlow
 
     def kept_step(key)
       key && digest.step(key)&.with(id: key)
+    end
+
+    def write_visit(key, visit)
+      step_record = step_records.find_or_initialize_by(key: key)
+      step_record.position ||= step_records.maximum(:position).to_i + 1
+      step_record.update!(step: key.split("@").first, outputs: visit["value"], completed_at: visit["completed_at"] && Visits.time_of(visit["completed_at"]),
+        visit_run_count: visit["run_count"], ahead: visit["ahead"] || false, run_count: run_count_after(key, visit))
+      @stored_visits = stored_visits.merge(key => visit_of(*step_record.attributes.values_at(*VISIT_COLUMNS.drop(1))))
+    end
+
+    def run_count_after(key, visit)
+      step = key.split("@").first
+      stored_visits.sum { |other, earlier| other.split("@").first == step && other != key ? Visits.runs_of(earlier) : 0 } + Visits.runs_of(visit)
+    end
+
+    def visit_of(outputs, completed_at, visit_run_count, ahead)
+      { "value" => outputs, "completed_at" => completed_at&.utc&.iso8601, "run_count" => visit_run_count, "ahead" => (true if ahead) }
+        .reject { |name, value| name != "value" && value.nil? }
     end
 
     def keep_answers

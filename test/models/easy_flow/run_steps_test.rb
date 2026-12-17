@@ -35,10 +35,10 @@ module EasyFlow
     end
 
     def traced_flow(routed)
-      EasyFlow.step(:traced_answer) { awaits_input; route { |node, _state| routed << node.id; nil } }
+      EasyFlow.step(:saved_once_answer) { awaits_input; route { |node, _state| routed << node.id; nil } }
       Definition.create!(host: "dummy", slug: "traced-steps").tap do |flow|
         flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "traced-steps", "entry" => "s1",
-          "nodes" => STEPS.map { |id| { "id" => id, "type" => "traced_answer" } } + [ { "id" => "s7", "type" => "traced_answer" } ],
+          "nodes" => STEPS.map { |id| { "id" => id, "type" => "saved_once_answer" } } + [ { "id" => "s7", "type" => "saved_once_answer" } ],
           "edges" => (STEPS + [ "s7" ]).each_cons(2).map { |from, to| { "from" => from, "to" => to } } })))
       end
     end
@@ -60,6 +60,27 @@ module EasyFlow
       run.update_columns(next_step_key: "s2@2")
 
       assert_equal "s2@2", Run.find(run.id).next_step.id
+    end
+
+    def written_during
+      statements = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        binds = payload[:type_casted_binds]
+        binds = binds.call if binds.respond_to?(:call)
+        statements << [ payload[:sql], *Array(binds) ].join(" ") if payload[:sql].match?(/\A\s*(INSERT|UPDATE)/i)
+      end
+      yield
+      statements.join("\n")
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber)
+    end
+
+    test "saving a 6th step on a run with 5 recorded steps writes the 6th step's outputs and no other step's as step data" do
+      run = Run.find(five_step_run.id)
+
+      written = written_during { run.record("s6", { "answer" => "answer 6" }) }
+
+      assert_equal [ "answer 6" ], (1..6).map { |number| "answer #{number}" }.select { |answer| written.include?(answer) }
     end
   end
 end

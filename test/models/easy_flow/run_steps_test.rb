@@ -21,5 +21,9 @@ module EasyFlow
     test "a run with 5 recorded steps reads back the same 5 steps as its whole recorded history" do
       assert_equal %i[s1 s2 s3 s4 s5], Run.find(five_step_run.id).recorded.keys
     end
+
+    test "a run with 5 recorded steps reads back the same values as its whole recorded history" do
+      assert_equal (1..5).map { |number| { "answer" => "answer #{number}" } }, Run.find(five_step_run.id).recorded.values
+    end
   end
 end

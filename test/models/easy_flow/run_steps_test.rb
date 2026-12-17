@@ -82,5 +82,33 @@ module EasyFlow
 
       assert_equal [ "answer 6" ], (1..6).map { |number| "answer #{number}" }.select { |answer| written.include?(answer) }
     end
+
+    def looping_run(visits)
+      flow = Definition.create!(host: "dummy", slug: "looping-steps").tap do |made|
+        made.publish_version(made.definition_versions.create!(number: 1, definition: flowing({ "slug" => "looping-steps", "entry" => "a",
+          "nodes" => %w[a b].map { |id| { "id" => id, "type" => "question", "text" => id, "options" => [ "x" ] } },
+          "edges" => [ { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "a" } ] })))
+      end
+      keys = (0...visits).map { |index| [ %w[a b][index % 2], index / 2 + 1 ] }.map { |step, pass| pass == 1 ? step : "#{step}@#{pass}" }
+      Run.start(flow).tap { |run| run.store_visits(keys.to_h { |key| [ key, { "value" => { "result" => "passed", "output" => "output of #{key}" } } ] }) }
+    end
+
+    def outputs_rows_read_during
+      rows = 0
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        sql = payload[:sql]
+        rows += payload[:row_count].to_i if sql.match?(/\A\s*SELECT/i) && sql.include?("easy_flow_step_records") && sql.match?(/outputs|\*/)
+      end
+      yield
+      rows
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber)
+    end
+
+    test "saving the 101st step on a run with 100 step records loads none of the other 100 steps' outputs" do
+      run = Run.find(looping_run(100).id)
+
+      assert_equal 0, outputs_rows_read_during { run.record("a@51", { "result" => "passed" }) }
+    end
   end
 end

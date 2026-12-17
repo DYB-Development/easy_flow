@@ -25,9 +25,9 @@ module EasyFlow
 
     def record(step_id, value)
       visit = { "value" => value, "completed_at" => Time.current.utc.iso8601 }
-      runs = Visits.runs_of(stored_visits[step_id.to_s]) + (Visits.finished?(value) ? 1 : 0)
+      runs = Visits.runs_of(visit_at(step_id.to_s)) + (Visits.finished?(value) ? 1 : 0)
       visit["run_count"] = runs if runs > 1
-      visit["ahead"] = true unless stored_visits.key?(step_id.to_s) || awaited?(step_id)
+      visit["ahead"] = true unless recorded_key?(step_id) || awaited?(step_id)
       return update!(recorded: stored_visits.merge(step_id.to_s => visit)) unless keeps_answers?
 
       write_visit(step_id.to_s, visit)
@@ -40,18 +40,22 @@ module EasyFlow
       @stored_visits ||= step_records.order(:position).pluck(*VISIT_COLUMNS).to_h { |key, *columns| [ key, visit_of(*columns) ] }
     end
 
+    def recorded_key?(step_id)
+      keeps_answers? ? visit_summary.key?(step_id.to_s) : stored_visits.key?(step_id.to_s)
+    end
+
     def store_visits(stored)
       transaction do
-        update_columns(steps_kept: true, recorded: nil)
+        update_columns(steps_kept: true, recorded: nil, step_summary: {})
         step_records.delete_all
-        @stored_visits = {}
+        forget_visits
         stored.each { |key, visit| write_visit(key.to_s, visit) }
         keep_answers
       end
     end
 
     def reload(...)
-      @stored_visits = nil
+      forget_visits
       super
     end
 
@@ -168,16 +172,25 @@ module EasyFlow
     end
 
     def write_visit(key, visit)
-      step_record = step_records.find_or_initialize_by(key: key)
-      step_record.position ||= step_records.maximum(:position).to_i + 1
+      existed = recorded_key?(key)
+      summary = StoredSteps.summary_after(step_summary.to_h, key, visit, existed: existed, previous: (visit_at(key) if existed))
+      step_record = existed ? step_records.find_by!(key: key) : step_records.build(key: key, position: summary["position"])
       step_record.update!(step: key.split("@").first, outputs: visit["value"], completed_at: visit["completed_at"] && Visits.time_of(visit["completed_at"]),
-        visit_run_count: visit["run_count"], ahead: visit["ahead"] || false, run_count: run_count_after(key, visit))
-      @stored_visits = stored_visits.merge(key => visit_of(*step_record.attributes.values_at(*VISIT_COLUMNS.drop(1))))
+        visit_run_count: visit["run_count"], ahead: visit["ahead"] || false, run_count: summary.dig("steps", key.split("@").first, "runs"))
+      update_columns(step_summary: summary)
+      forget_visits
     end
 
-    def run_count_after(key, visit)
-      step = key.split("@").first
-      stored_visits.sum { |other, earlier| other.split("@").first == step && other != key ? Visits.runs_of(earlier) : 0 } + Visits.runs_of(visit)
+    def visit_at(key)
+      return stored_visits[key] unless keeps_answers?
+
+      columns = step_records.where(key: key).pick(*VISIT_COLUMNS.drop(1)) if recorded_key?(key)
+      visit_of(*columns) if columns
+    end
+
+    def forget_visits
+      @stored_visits = nil
+      @visit_summary = nil
     end
 
     def visit_of(outputs, completed_at, visit_run_count, ahead)
@@ -188,7 +201,7 @@ module EasyFlow
     def keep_answers
       return unless keeps_answers?
 
-      following = worked_out_next_step(recorded)
+      following = worked_out_next_step
       ready = digest.repeats_held_steps? ? worked_out_ready_steps(recorded) : [ following ].compact
       update_columns(next_step_key: following&.id, ready_step_keys: ready.map(&:id), **(following ? WAITING : ending))
     end
@@ -197,11 +210,11 @@ module EasyFlow
       { ended_at_end: worked_out_ended_at_end?, loop_stopped_at: worked_out_stopped_on_loop, ending_output: worked_out_output, ending_mark: worked_out_end_mark }
     end
 
-    def worked_out_next_step(state)
-      return replayed_next_step(state) unless state == visit_summary.recorded && !recorded_ahead?
+    def worked_out_next_step(state = nil)
+      return replayed_next_step(state || recorded) unless (state.nil? || state == visit_summary.recorded) && !recorded_ahead?
       return if digest.loops_after_last?(visit_summary)
 
-      digest.step_after_last(visit_summary) || (replayed_next_step(state) unless digest.ends_after_last?(visit_summary))
+      digest.step_after_last(visit_summary) || (replayed_next_step(state || recorded) unless digest.ends_after_last?(visit_summary))
     end
 
     def worked_out_ready_steps(state)
@@ -231,12 +244,16 @@ module EasyFlow
     end
 
     def visit_summary
+      return @visit_summary ||= StoredSteps.new(self, step_summary) if keeps_answers?
+
       stored = stored_visits
       @visit_summary = Visits.new(stored) unless @visit_summary&.of?(stored)
       @visit_summary
     end
 
     def recorded_ahead?
+      return visit_summary.ahead? if keeps_answers?
+
       stored_visits.each_value.any? { |visit| visit["ahead"] }
     end
 

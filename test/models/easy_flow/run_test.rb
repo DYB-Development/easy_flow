@@ -218,7 +218,7 @@ module EasyFlow
 
       following = loaded.next_step(loaded.recorded)
 
-      assert_equal [ "s1@3", [ "s5" ] ], [ following&.id, routed.uniq ]
+      assert_equal [ "s1@3", [] ], [ following&.id, routed.uniq ]
     end
 
     test "a retrying step with a stored run count of 2 does not retry on a count of its recorded visits" do
@@ -267,7 +267,7 @@ module EasyFlow
       loaded = Run.find(response.id)
       routed.clear
 
-      assert_equal [ "b", [ "c" ] ], [ loaded.stopped_on_loop, routed.uniq ]
+      assert_equal [ "b", [] ], [ loaded.stopped_on_loop, routed.uniq ]
     end
 
     test "a loop is not said to have stopped a run while an earlier step is left unrun behind later ones recorded first" do
@@ -298,7 +298,7 @@ module EasyFlow
 
       following = loaded.next_step(loaded.recorded)
 
-      assert_equal [ nil, [ "c" ] ], [ following&.id, routed.uniq ]
+      assert_equal [ nil, [] ], [ following&.id, routed.uniq ]
     end
 
     test "a run whose last answered step leads through a routing step to its End step has no ready steps, without replaying the run" do
@@ -313,7 +313,7 @@ module EasyFlow
       loaded = Run.find(response.id)
       routed.clear
 
-      assert_equal [ [], [ "b" ] ], [ loaded.ready_steps, routed.uniq ]
+      assert_equal [ [], [] ], [ loaded.ready_steps, routed.uniq ]
     end
 
     test "a run whose last answered step leads through a routing step to its End step was not stopped by a loop, without replaying the run" do
@@ -328,7 +328,7 @@ module EasyFlow
       loaded = Run.find(response.id)
       routed.clear
 
-      assert_equal [ nil, [ "b" ] ], [ loaded.stopped_on_loop, routed.uniq ]
+      assert_equal [ nil, [] ], [ loaded.stopped_on_loop, routed.uniq ]
     end
 
     test "a loop whose last step acts and leads back to an answered step finds its next step without replaying the run" do
@@ -344,7 +344,7 @@ module EasyFlow
 
       following = loaded.next_step(loaded.recorded)
 
-      assert_equal [ "a@3", [ "w" ] ], [ following&.id, routed.uniq ]
+      assert_equal [ "a@3", [] ], [ following&.id, routed.uniq ]
     end
 
     test "a loop whose last step acts and leads through a routing step back to an answered step finds its next step without replaying the run" do
@@ -362,7 +362,7 @@ module EasyFlow
 
       following = loaded.next_step(loaded.recorded)
 
-      assert_equal [ "a@3", [ "w" ] ], [ following&.id, routed.uniq ]
+      assert_equal [ "a@3", [] ], [ following&.id, routed.uniq ]
     end
 
     test "a run whose last step acts and leads through a routing step to its End step was not stopped by a loop, without replaying the run" do
@@ -379,7 +379,7 @@ module EasyFlow
       loaded = Run.find(response.id)
       routed.clear
 
-      assert_equal [ nil, [ "w" ] ], [ loaded.stopped_on_loop, routed.uniq ]
+      assert_equal [ nil, [] ], [ loaded.stopped_on_loop, routed.uniq ]
     end
 
     test "a run that ended at an End step says how it ended as in 0.60.0, without replaying the run" do
@@ -397,7 +397,7 @@ module EasyFlow
 
       how_it_ended = [ loaded.ended_at_end?, loaded.end_mark, loaded.output ]
 
-      assert_equal [ [ true, "success", "bought" ], [ "c" ] ], [ how_it_ended, routed.uniq ]
+      assert_equal [ [ true, "success", "bought" ], [] ], [ how_it_ended, routed.uniq ]
     end
 
     test "a run that a loop stopped says how it ended as in 0.60.0, without replaying the run" do
@@ -415,7 +415,7 @@ module EasyFlow
 
       how_it_ended = [ loaded.stopped_on_loop, loaded.ended_at_end?, loaded.end_mark, loaded.output ]
 
-      assert_equal [ [ "b", false, nil, nil ], [ "c" ] ], [ how_it_ended, routed.uniq ]
+      assert_equal [ [ "b", false, nil, nil ], [] ], [ how_it_ended, routed.uniq ]
     end
 
     test "a run that a loop stopped through a routing step gives its output as in 0.60.0, without replaying the run" do
@@ -436,7 +436,7 @@ module EasyFlow
 
       output = loaded.output
 
-      assert_equal [ nil, [ "c" ] ], [ output, routed.uniq ]
+      assert_equal [ nil, [] ], [ output, routed.uniq ]
     end
 
     test "a run that reached its End step through a routing step gives its output as in 0.60.0, without replaying the run" do
@@ -459,7 +459,7 @@ module EasyFlow
 
       output = loaded.output
 
-      assert_equal [ "bought", [ "c" ] ], [ output, routed.uniq ]
+      assert_equal [ "bought", [] ], [ output, routed.uniq ]
     end
 
     test "saves the time each step visit completed" do

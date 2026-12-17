@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-17
+
+### Added
+
+- Each step visit of a run is stored as its own step record, so saving a step writes only that step and loads no other step's outputs.
+- A run keeps its next step, ready steps and ending, worked out when a step is saved. Calling `next_step` or `ready_steps` with no argument reads the kept value.
+- `recorded_key?(step)` says whether a run holds a step without reading the whole run.
+- A migration adds the step records table and the run's kept answer columns. A host copies it in with `bin/rails easy_flow:install:migrations` and runs it.
+
+### Changed
+
+- Runs started after the migration use step records. Runs saved before it keep the old layout and work as before.
+- A whole-run read such as `recorded` reads every step record of the run in one query.
+
 ## [0.61.1] - 2026-12-16
 
 ### Fixed

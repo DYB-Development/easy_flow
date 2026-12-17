@@ -157,7 +157,7 @@ module EasyFlow
     end
 
     test "names only the run's next step as ready outside a for_each step" do
-      run = stored_run.tap { |started| started.update!(recorded: {}) }
+      run = stored_run.tap { |started| started.store_visits({}) }
 
       assert_equal [ "outline" ], run.ready_steps(run.recorded).map(&:id)
     end

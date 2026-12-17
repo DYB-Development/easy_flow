@@ -3,18 +3,19 @@ require "test_helper"
 module EasyFlow
   class FillInRunCountsTest < ActiveSupport::TestCase
     LAST_MIGRATION_BEFORE_THE_CHANGE = 20261208211332
+    FIRST_MIGRATION_AFTER_THE_CHANGE = 20261217183410
 
     def stored_run(recorded)
       flow = Definition.create!(host: "dummy", slug: "counted")
       flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "counted", "entry" => "a", "nodes" => [ { "id" => "a", "type" => "question", "text" => "A", "options" => [ "x" ] } ] }))
       flow.publish_version(flow.definition_versions.first)
-      Run.start(flow).tap { |run| run.update_columns(recorded: recorded) }
+      Run.start(flow).tap { |run| run.update_columns(recorded: recorded, steps_kept: false) }
     end
 
     def install_the_change
       migrations = ActiveRecord::MigrationContext.new([ EasyFlow::Engine.root.join("db/migrate").to_s ]).migrations
       ActiveRecord::Migration.suppress_messages do
-        migrations.select { |migration| migration.version > LAST_MIGRATION_BEFORE_THE_CHANGE }.each { |migration| migration.migrate(:up) }
+        migrations.select { |migration| migration.version > LAST_MIGRATION_BEFORE_THE_CHANGE && migration.version < FIRST_MIGRATION_AFTER_THE_CHANGE }.each { |migration| migration.migrate(:up) }
       end
     end
 
@@ -40,7 +41,7 @@ module EasyFlow
         "edges" => ids.each_cons(2).map { |from, to| { "from" => from, "to" => to } } + [ { "from" => "s5", "to" => "s1", "on" => "again" } ] }))
       flow.publish_version(flow.definition_versions.first)
       run = Run.start(flow)
-      run.update_columns(recorded: (ids + ids.map { |id| "#{id}@2" }).to_h { |visit| [ visit, { "value" => "x" } ] })
+      run.update_columns(recorded: (ids + ids.map { |id| "#{id}@2" }).to_h { |visit| [ visit, { "value" => "x" } ] }, steps_kept: false)
 
       install_the_change
       loaded = Run.find(run.id)

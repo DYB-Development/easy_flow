@@ -37,7 +37,7 @@ module EasyFlow
         return unless @flow.on_finish?
 
         Run.start(@flow).tap do |run|
-          run.update!(recorded: state.to_h { |step_id, value| [ step_id.to_s, { "value" => value, "completed_at" => @completed_at[step_id.to_sym]&.utc&.iso8601 }.compact ] })
+          run.store_visits(state.to_h { |step_id, value| [ step_id.to_s, { "value" => value, "completed_at" => @completed_at[step_id.to_sym]&.utc&.iso8601 }.compact ] })
         end
       end
 

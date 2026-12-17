@@ -19,6 +19,12 @@ module EasyFlow
       migrate(:up) unless Run.column_names.include?("public_code")
     end
 
+    def after_teardown
+      super
+      Run.connection.clear_cache!
+      Run.reset_column_information
+    end
+
     test "every run started before the release is given its own code" do
       flow = published_flow
       migrate(:down)

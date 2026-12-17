@@ -2,6 +2,8 @@ module EasyFlow
   class Run < ApplicationRecord
     self.table_name = "easy_flow_runs"
 
+    WAITING = { ended_at_end: false, loop_stopped_at: nil, ending_output: nil, ending_mark: nil }.freeze
+
     has_public_code
 
     belongs_to :flow, class_name: "EasyFlow::Definition"
@@ -9,8 +11,13 @@ module EasyFlow
     belongs_to :owner, polymorphic: true, optional: true
     belongs_to :parent_run, class_name: "EasyFlow::Run", optional: true
     has_many :inner_runs, class_name: "EasyFlow::Run", foreign_key: :parent_run_id, inverse_of: :parent_run, dependent: :nullify
+    has_many :step_records, class_name: "EasyFlow::StepRecord", dependent: :delete_all
+
+    VISIT_COLUMNS = %w[key outputs completed_at visit_run_count ahead].freeze
 
     validate :started_on_a_published_version, on: :create
+    before_create :start_keeping_answers
+    after_create :keep_answers
 
     def self.start(flow, version: flow.live_version)
       create!(flow: flow, definition_version: version)
@@ -18,16 +25,46 @@ module EasyFlow
 
     def record(step_id, value)
       visit = { "value" => value, "completed_at" => Time.current.utc.iso8601 }
-      runs = Visits.runs_of(visits[step_id.to_s]) + (Visits.finished?(value) ? 1 : 0)
+      runs = Visits.runs_of(visit_at(step_id.to_s)) + (Visits.finished?(value) ? 1 : 0)
       visit["run_count"] = runs if runs > 1
-      visit["ahead"] = true unless visits.key?(step_id.to_s) || awaited?(step_id)
-      update!(recorded: visits.merge(step_id.to_s => visit))
+      visit["ahead"] = true unless recorded_key?(step_id) || awaited?(step_id)
+      return update!(recorded: stored_visits.merge(step_id.to_s => visit)) unless keeps_answers?
+
+      write_visit(step_id.to_s, visit)
+      keep_answers
+    end
+
+    def stored_visits
+      return read_attribute(:recorded).to_h unless keeps_answers?
+
+      @stored_visits ||= step_records.order(:position).pluck(*VISIT_COLUMNS).to_h { |key, *columns| [ key, visit_of(*columns) ] }
+    end
+
+    def recorded_key?(step_id)
+      keeps_answers? ? visit_summary.key?(step_id.to_s) : stored_visits.key?(step_id.to_s)
+    end
+
+    def store_visits(stored)
+      transaction do
+        update_columns(steps_kept: true, recorded: nil, step_summary: {})
+        step_records.delete_all
+        forget_visits
+        stored.each { |key, visit| write_visit(key.to_s, visit) }
+        keep_answers
+      end
+    end
+
+    def reload(...)
+      forget_visits
+      super
     end
 
     def move_to(version)
       update!(definition_version: version)
       @digest = nil
-      update!(recorded: visits.transform_values { |visit| visit.merge("ahead" => true) }) unless walked(recorded).keys == visits.keys
+      return keep_answers if walked(recorded).keys == stored_visits.keys
+
+      store_visits(stored_visits.transform_values { |visit| visit.merge("ahead" => true) })
     end
 
     def recorded
@@ -39,7 +76,7 @@ module EasyFlow
     end
 
     def inspect
-      step_ids = visits.keys.map { |visit_id| visit_id.split("@").first }.uniq
+      step_ids = stored_visits.keys.map { |visit_id| visit_id.split("@").first }.uniq
       run_counts = step_ids.index_with { |step_id| run_count(step_id) }
       "#{super.delete_suffix(">")}, run_counts: #{run_counts.inspect}>"
     end
@@ -49,7 +86,7 @@ module EasyFlow
     end
 
     def completed_at
-      visits.select { |_step_id, visit| visit["completed_at"] }.to_h { |step_id, visit| [ step_id.to_sym, Time.zone.parse(visit["completed_at"]) ] }
+      stored_visits.select { |_step_id, visit| visit["completed_at"] }.to_h { |step_id, visit| [ step_id.to_sym, Time.zone.parse(visit["completed_at"]) ] }
     end
 
     def advance
@@ -60,47 +97,42 @@ module EasyFlow
       definition_version.definition.to_h
     end
 
-    def next_step(state)
-      return replayed_next_step(state) unless state == visit_summary.recorded && !recorded_ahead?
-      return if digest.loops_after_last?(visit_summary)
+    def next_step(state = nil)
+      return kept_step(next_step_key) if kept_for?(state)
 
-      digest.step_after_last(visit_summary) || (replayed_next_step(state) unless digest.ends_after_last?(visit_summary))
+      worked_out_next_step(state || recorded)
     end
 
-    def ready_steps(state = recorded)
-      return digest.ready_steps(state.transform_keys(&:to_s), completed_at.transform_keys(&:to_s)) if digest.repeats_held_steps?
+    def ready_steps(state = nil)
+      return Array(ready_step_keys).map { |key| kept_step(key) } if kept_for?(state)
 
-      [ next_step(state) ].compact
+      worked_out_ready_steps(state || recorded)
     end
 
     def ended_at_end?
-      return false if waiting_after_last
-
-      digest.ended_at_end?(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
+      keeps_answers? ? read_attribute(:ended_at_end) : worked_out_ended_at_end?
     end
 
     def stopped_on_loop
-      return if waiting_after_last || (fast_visits && digest.reaches_its_end_after_last?(fast_visits))
-
-      digest.stopped_on_loop(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
+      keeps_answers? ? loop_stopped_at : worked_out_stopped_on_loop
     end
 
     def output
-      digest.output(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
+      keeps_answers? ? ending_output : worked_out_output
     end
 
     def end_mark
-      digest.end_mark(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
+      keeps_answers? ? ending_mark : worked_out_end_mark
     end
 
     def held_until
-      stopped_at = next_step(recorded) or return
+      stopped_at = next_step or return
       node = digest.step(stopped_at.id)
       EasyFlow.registry.fetch(stopped_at.type).held_until(node, recorded.transform_keys(&:to_s), latest_completed_at)
     end
 
     def waiting_on
-      stopped_at = next_step(recorded)
+      stopped_at = next_step
       inner_runs.find_by(parent_step: stopped_at.id) if stopped_at
     end
 
@@ -114,7 +146,7 @@ module EasyFlow
 
     def discard_last
       last = walked(recorded).keys.map(&:to_sym).last
-      update!(recorded: visits.except(last.to_s)) if last
+      store_visits(stored_visits.except(last.to_s)) if last
     end
 
     def pinned_steps
@@ -123,14 +155,106 @@ module EasyFlow
 
     private
 
+    def keeps_answers?
+      has_attribute?(:steps_kept) && steps_kept
+    end
+
+    def start_keeping_answers
+      self.steps_kept = true if has_attribute?(:steps_kept)
+    end
+
+    def kept_for?(state)
+      keeps_answers? && (state.nil? || state == recorded)
+    end
+
+    def kept_step(key)
+      key && digest.step(key)&.with(id: key)
+    end
+
+    def write_visit(key, visit)
+      existed = recorded_key?(key)
+      summary = StoredSteps.summary_after(step_summary.to_h, key, visit, existed: existed, previous: (visit_at(key) if existed))
+      step_record = existed ? step_records.find_by!(key: key) : step_records.build(key: key, position: summary["position"])
+      step_record.update!(step: key.split("@").first, outputs: visit["value"], completed_at: visit["completed_at"] && Visits.time_of(visit["completed_at"]),
+        visit_run_count: visit["run_count"], ahead: visit["ahead"] || false, run_count: summary.dig("steps", key.split("@").first, "runs"))
+      update_columns(step_summary: summary)
+      forget_visits
+    end
+
+    def visit_at(key)
+      return stored_visits[key] unless keeps_answers?
+
+      columns = step_records.where(key: key).pick(*VISIT_COLUMNS.drop(1)) if recorded_key?(key)
+      visit_of(*columns) if columns
+    end
+
+    def forget_visits
+      @stored_visits = nil
+      @visit_summary = nil
+    end
+
+    def visit_of(outputs, completed_at, visit_run_count, ahead)
+      { "value" => outputs, "completed_at" => completed_at&.utc&.iso8601, "run_count" => visit_run_count, "ahead" => (true if ahead) }
+        .reject { |name, value| name != "value" && value.nil? }
+    end
+
+    def keep_answers
+      return unless keeps_answers?
+
+      following = worked_out_next_step
+      ready = digest.repeats_held_steps? ? worked_out_ready_steps(recorded) : [ following ].compact
+      update_columns(next_step_key: following&.id, ready_step_keys: ready.map(&:id), **(following ? WAITING : ending))
+    end
+
+    def ending
+      { ended_at_end: worked_out_ended_at_end?, loop_stopped_at: worked_out_stopped_on_loop, ending_output: worked_out_output, ending_mark: worked_out_end_mark }
+    end
+
+    def worked_out_next_step(state = nil)
+      return replayed_next_step(state || recorded) unless (state.nil? || state == visit_summary.recorded) && !recorded_ahead?
+      return if digest.loops_after_last?(visit_summary)
+
+      digest.step_after_last(visit_summary) || (replayed_next_step(state || recorded) unless digest.ends_after_last?(visit_summary))
+    end
+
+    def worked_out_ready_steps(state)
+      return digest.ready_steps(state.transform_keys(&:to_s), completed_at.transform_keys(&:to_s)) if digest.repeats_held_steps?
+
+      [ worked_out_next_step(state) ].compact
+    end
+
+    def worked_out_ended_at_end?
+      return false if waiting_after_last
+
+      digest.ended_at_end?(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
+    end
+
+    def worked_out_stopped_on_loop
+      return if waiting_after_last || (fast_visits && digest.reaches_its_end_after_last?(fast_visits))
+
+      digest.stopped_on_loop(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
+    end
+
+    def worked_out_output
+      digest.output(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
+    end
+
+    def worked_out_end_mark
+      digest.end_mark(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
+    end
+
     def visit_summary
-      stored = visits
+      return @visit_summary ||= StoredSteps.new(self, step_summary) if keeps_answers?
+
+      stored = stored_visits
       @visit_summary = Visits.new(stored) unless @visit_summary&.of?(stored)
       @visit_summary
     end
 
     def recorded_ahead?
-      visits.each_value.any? { |visit| visit["ahead"] }
+      return visit_summary.ahead? if keeps_answers?
+
+      stored_visits.each_value.any? { |visit| visit["ahead"] }
     end
 
     def awaited?(step_id)
@@ -149,9 +273,6 @@ module EasyFlow
       digest.next_step(state.transform_keys(&:to_s), completed_at.transform_keys(&:to_s))
     end
 
-    def visits
-      read_attribute(:recorded).to_h
-    end
 
     def started_on_a_published_version
       errors.add(:definition_version, "must be a published version of the flow") unless definition_version&.flow_id == flow_id && (definition_version.live? || definition_version.superseded?)

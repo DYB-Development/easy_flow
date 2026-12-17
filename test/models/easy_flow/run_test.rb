@@ -36,7 +36,7 @@ module EasyFlow
 
       travel_to(Time.zone.local(2026, 10, 12, 9, 30)) { response.record("a", "x") }
 
-      assert_equal({ "a" => { "value" => "x", "completed_at" => "2026-10-12T09:30:00Z" } }, response.reload.read_attribute(:recorded))
+      assert_equal({ "a" => { "value" => "x", "completed_at" => "2026-10-12T09:30:00Z" } }, response.reload.stored_visits)
     end
 
     test "a step with a run count of 0 that finishes with a pass has its run count set to 1" do
@@ -122,18 +122,18 @@ module EasyFlow
         id = "s#{index % 10 + 1}"
         [ pass == 1 ? id : "#{id}@#{pass}", { "value" => { "result" => "passed", "pass" => pass }, "completed_at" => Time.current.utc.iso8601 } ]
       end
-      Run.start(flow).tap { |run| run.update!(recorded: visits) }
+      Run.start(flow).tap { |run| run.store_visits(visits) }
     end
 
     def fastest_seconds(runs, samples: 60)
-      originals = runs.map { |run| run.reload.read_attribute(:recorded) }
+      originals = runs.map { |run| run.reload.stored_visits }
       timed = Array.new(samples + 5) do
         runs.zip(originals).map do |run, original|
           started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
           yield Run.find(run.id)
           Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
         ensure
-          Run.where(id: run.id).update_all(recorded: original)
+          Run.find(run.id).store_visits(original)
         end
       end
       timed.drop(5).transpose.map(&:min)
@@ -141,14 +141,14 @@ module EasyFlow
 
     test "asking a run with 99 recorded steps for its next step takes about the same time as asking a run with 1 recorded step" do
       flow = pipeline_flow
-      short, long = fastest_seconds([ pipeline_run(flow, 1), pipeline_run(flow, 99) ]) { |run| run.next_step(run.recorded) }
+      short, long = fastest_seconds([ pipeline_run(flow, 1), pipeline_run(flow, 99) ]) { |run| run.next_step }
 
       assert_operator long, :<, short * 2
     end
 
     test "asking a run with 100 recorded steps for its next step takes within twice the time of asking a run with 5 recorded steps" do
       flow = pipeline_flow
-      five, hundred = fastest_seconds([ pipeline_run(flow, 5), pipeline_run(flow, 100) ]) { |run| run.next_step(run.recorded) }
+      five, hundred = fastest_seconds([ pipeline_run(flow, 5), pipeline_run(flow, 100) ]) { |run| run.next_step }
 
       assert_operator hundred, :<, five * 2
     end
@@ -192,7 +192,7 @@ module EasyFlow
       on_five, on_hundred = fastest_seconds([ five, hundred ]) do |run|
         run.record(steps.fetch(run.id), { "result" => "passed", "pass" => 11 })
         run.advance
-        run.next_step(run.recorded)
+        run.next_step
         ended = run.ended_at_end?
         run.stopped_on_loop
         run.output if ended
@@ -218,7 +218,7 @@ module EasyFlow
 
       following = loaded.next_step(loaded.recorded)
 
-      assert_equal [ "s1@3", [ "s5" ] ], [ following&.id, routed.uniq ]
+      assert_equal [ "s1@3", [] ], [ following&.id, routed.uniq ]
     end
 
     test "a retrying step with a stored run count of 2 does not retry on a count of its recorded visits" do
@@ -233,7 +233,7 @@ module EasyFlow
           { "id" => "after", "type" => "question", "text" => "Again?", "options" => [ "no" ] } ],
         [ { "from" => "start", "to" => "play" }, { "from" => "play", "to" => "after" } ])
       response = Run.start(event)
-      response.update!(recorded: { "play" => { "value" => "ended", "completed_at" => Time.current.utc.iso8601, "run_count" => 2 } })
+      response.store_visits({ "play" => { "value" => "ended", "completed_at" => Time.current.utc.iso8601, "run_count" => 2 } })
       loaded = Run.find(response.id)
 
       assert_equal "after", loaded.next_step(loaded.recorded)&.id
@@ -263,11 +263,11 @@ module EasyFlow
       flow.publish_version(flow.definition_versions.first)
       response = Run.start(flow)
       visit = { "value" => { "result" => "passed" }, "completed_at" => Time.current.utc.iso8601 }
-      response.update!(recorded: { "a" => visit, "b" => visit.merge("run_count" => 2), "c" => visit.merge("run_count" => 2) })
+      response.store_visits({ "a" => visit, "b" => visit.merge("run_count" => 2), "c" => visit.merge("run_count" => 2) })
       loaded = Run.find(response.id)
       routed.clear
 
-      assert_equal [ "b", [ "c" ] ], [ loaded.stopped_on_loop, routed.uniq ]
+      assert_equal [ "b", [] ], [ loaded.stopped_on_loop, routed.uniq ]
     end
 
     test "a loop is not said to have stopped a run while an earlier step is left unrun behind later ones recorded first" do
@@ -298,7 +298,7 @@ module EasyFlow
 
       following = loaded.next_step(loaded.recorded)
 
-      assert_equal [ nil, [ "c" ] ], [ following&.id, routed.uniq ]
+      assert_equal [ nil, [] ], [ following&.id, routed.uniq ]
     end
 
     test "a run whose last answered step leads through a routing step to its End step has no ready steps, without replaying the run" do
@@ -313,7 +313,7 @@ module EasyFlow
       loaded = Run.find(response.id)
       routed.clear
 
-      assert_equal [ [], [ "b" ] ], [ loaded.ready_steps, routed.uniq ]
+      assert_equal [ [], [] ], [ loaded.ready_steps, routed.uniq ]
     end
 
     test "a run whose last answered step leads through a routing step to its End step was not stopped by a loop, without replaying the run" do
@@ -328,7 +328,7 @@ module EasyFlow
       loaded = Run.find(response.id)
       routed.clear
 
-      assert_equal [ nil, [ "b" ] ], [ loaded.stopped_on_loop, routed.uniq ]
+      assert_equal [ nil, [] ], [ loaded.stopped_on_loop, routed.uniq ]
     end
 
     test "a loop whose last step acts and leads back to an answered step finds its next step without replaying the run" do
@@ -344,7 +344,7 @@ module EasyFlow
 
       following = loaded.next_step(loaded.recorded)
 
-      assert_equal [ "a@3", [ "w" ] ], [ following&.id, routed.uniq ]
+      assert_equal [ "a@3", [] ], [ following&.id, routed.uniq ]
     end
 
     test "a loop whose last step acts and leads through a routing step back to an answered step finds its next step without replaying the run" do
@@ -362,7 +362,7 @@ module EasyFlow
 
       following = loaded.next_step(loaded.recorded)
 
-      assert_equal [ "a@3", [ "w" ] ], [ following&.id, routed.uniq ]
+      assert_equal [ "a@3", [] ], [ following&.id, routed.uniq ]
     end
 
     test "a run whose last step acts and leads through a routing step to its End step was not stopped by a loop, without replaying the run" do
@@ -379,7 +379,7 @@ module EasyFlow
       loaded = Run.find(response.id)
       routed.clear
 
-      assert_equal [ nil, [ "w" ] ], [ loaded.stopped_on_loop, routed.uniq ]
+      assert_equal [ nil, [] ], [ loaded.stopped_on_loop, routed.uniq ]
     end
 
     test "a run that ended at an End step says how it ended as in 0.60.0, without replaying the run" do
@@ -397,7 +397,7 @@ module EasyFlow
 
       how_it_ended = [ loaded.ended_at_end?, loaded.end_mark, loaded.output ]
 
-      assert_equal [ [ true, "success", "bought" ], [ "c" ] ], [ how_it_ended, routed.uniq ]
+      assert_equal [ [ true, "success", "bought" ], [] ], [ how_it_ended, routed.uniq ]
     end
 
     test "a run that a loop stopped says how it ended as in 0.60.0, without replaying the run" do
@@ -415,7 +415,7 @@ module EasyFlow
 
       how_it_ended = [ loaded.stopped_on_loop, loaded.ended_at_end?, loaded.end_mark, loaded.output ]
 
-      assert_equal [ [ "b", false, nil, nil ], [ "c" ] ], [ how_it_ended, routed.uniq ]
+      assert_equal [ [ "b", false, nil, nil ], [] ], [ how_it_ended, routed.uniq ]
     end
 
     test "a run that a loop stopped through a routing step gives its output as in 0.60.0, without replaying the run" do
@@ -436,7 +436,7 @@ module EasyFlow
 
       output = loaded.output
 
-      assert_equal [ nil, [ "c" ] ], [ output, routed.uniq ]
+      assert_equal [ nil, [] ], [ output, routed.uniq ]
     end
 
     test "a run that reached its End step through a routing step gives its output as in 0.60.0, without replaying the run" do
@@ -459,7 +459,7 @@ module EasyFlow
 
       output = loaded.output
 
-      assert_equal [ "bought", [ "c" ] ], [ output, routed.uniq ]
+      assert_equal [ "bought", [] ], [ output, routed.uniq ]
     end
 
     test "saves the time each step visit completed" do

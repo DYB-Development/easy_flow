@@ -114,8 +114,8 @@ module EasyFlow
       state = visits.state
       return if state.empty? || steps.any? { |node| repeats?(node) }
 
-      last = step(state.keys.last)
-      following = last && successor(last, state.merge(visits.latest_values), visits.latest_completed_at, visits.stored_runs(last.id))
+      last = step(visits.last_key)
+      following = last && successor(last, visits.routing_state, visits.latest_completed_at, visits.stored_runs(last.id))
       following = past_routing_steps(following, visits) if loop_cannot_stop_after?(last)
       return unless following
 
@@ -138,7 +138,7 @@ module EasyFlow
     def reaches_its_end_after_last?(visits)
       return false unless ends_after_last?(visits)
 
-      loop_cannot_stop_after?(step(visits.state.keys.last)) || false
+      loop_cannot_stop_after?(step(visits.last_key)) || false
     end
 
     def ready_steps(state, times = {})
@@ -189,8 +189,8 @@ module EasyFlow
       state = visits.state
       return if state.empty? || steps.any? { |node| repeats?(node) }
 
-      last = step(state.keys.last)
-      following = last && successor(last, state.merge(visits.latest_values), visits.latest_completed_at, visits.stored_runs(last.id))
+      last = step(visits.last_key)
+      following = last && successor(last, visits.routing_state, visits.latest_completed_at, visits.stored_runs(last.id))
       following = past_routing_steps(following, visits)
       following if following && step_type(following)&.ends_here?
     end
@@ -227,7 +227,7 @@ module EasyFlow
       steps.size.times do
         break unless following && !state.key?(following.id) && step_type(following)&.routes? && !pending?(following, following.id, state)
 
-        following = successor(following, state.merge(visits.latest_values), visits.latest_completed_at)
+        following = successor(following, visits.routing_state, visits.latest_completed_at)
       end
       following
     end
@@ -236,8 +236,8 @@ module EasyFlow
       state = visits.state
       return if state.empty? || steps.any? { |node| repeats?(node) || step_type(node)&.awaits_input? }
 
-      last = step(state.keys.last)
-      following = last && successor(last, state.merge(visits.latest_values), visits.latest_completed_at, visits.stored_runs(last.id))
+      last = step(visits.last_key)
+      following = last && successor(last, visits.routing_state, visits.latest_completed_at, visits.stored_runs(last.id))
       following = past_routing_steps(following, visits) if through_routing
       following.id if following && following.id != last.id && ran_before.call(following.id)
     end

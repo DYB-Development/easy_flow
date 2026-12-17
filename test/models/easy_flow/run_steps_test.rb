@@ -1,0 +1,114 @@
+require "test_helper"
+
+module EasyFlow
+  class RunStepsTest < ActiveSupport::TestCase
+    STEPS = %w[s1 s2 s3 s4 s5 s6].freeze
+
+    def five_step_flow
+      Definition.create!(host: "dummy", slug: "five-steps").tap do |flow|
+        flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "five-steps", "entry" => "s1",
+          "nodes" => STEPS.map { |id| { "id" => id, "type" => "question", "text" => id, "options" => [ "x" ] } } + [ { "id" => "done", "type" => "terminal", "output" => "answered" } ],
+          "edges" => STEPS.each_cons(2).map { |from, to| { "from" => from, "to" => to } } + [ { "from" => "s6", "to" => "done" } ] })))
+      end
+    end
+
+    def five_step_run
+      Run.start(five_step_flow).tap do |run|
+        STEPS.first(5).each_with_index { |id, index| run.record(id, { "answer" => "answer #{index + 1}" }) }
+      end
+    end
+
+    test "a run with 5 recorded steps reads back the same 5 steps as its whole recorded history" do
+      assert_equal %i[s1 s2 s3 s4 s5], Run.find(five_step_run.id).recorded.keys
+    end
+
+    test "a run with 5 recorded steps reads back the same values as its whole recorded history" do
+      assert_equal (1..5).map { |number| { "answer" => "answer #{number}" } }, Run.find(five_step_run.id).recorded.values
+    end
+
+    test "a run given whole visits to store reads them back as its recorded steps" do
+      run = Run.start(five_step_flow)
+
+      run.store_visits("s1" => { "value" => "x", "completed_at" => "2026-12-01T09:30:00Z" }, "s2" => { "value" => "y" })
+
+      assert_equal({ s1: "x", s2: "y" }, Run.find(run.id).recorded)
+    end
+
+    def traced_flow(routed)
+      EasyFlow.step(:saved_once_answer) { awaits_input; route { |node, _state| routed << node.id; nil } }
+      Definition.create!(host: "dummy", slug: "traced-steps").tap do |flow|
+        flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "traced-steps", "entry" => "s1",
+          "nodes" => STEPS.map { |id| { "id" => id, "type" => "saved_once_answer" } } + [ { "id" => "s7", "type" => "saved_once_answer" } ],
+          "edges" => (STEPS + [ "s7" ]).each_cons(2).map { |from, to| { "from" => from, "to" => to } } })))
+      end
+    end
+
+    test "saving a 6th step on a run with 5 recorded steps works out the run's next step once" do
+      routed = []
+      run = Run.start(traced_flow(routed))
+      STEPS.first(5).each { |id| run.record(id, "x") }
+      routed.clear
+
+      run.record("s6", "x")
+      3.times { Run.find(run.id).next_step }
+
+      assert_equal [ "s6" ], routed
+    end
+
+    test "asking a run for its next step answers with the step kept at its last save" do
+      run = five_step_run
+      run.update_columns(next_step_key: "s2@2")
+
+      assert_equal "s2@2", Run.find(run.id).next_step.id
+    end
+
+    def written_during
+      statements = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        binds = payload[:type_casted_binds]
+        binds = binds.call if binds.respond_to?(:call)
+        statements << [ payload[:sql], *Array(binds) ].join(" ") if payload[:sql].match?(/\A\s*(INSERT|UPDATE)/i)
+      end
+      yield
+      statements.join("\n")
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber)
+    end
+
+    test "saving a 6th step on a run with 5 recorded steps writes the 6th step's outputs and no other step's as step data" do
+      run = Run.find(five_step_run.id)
+
+      written = written_during { run.record("s6", { "answer" => "answer 6" }) }
+
+      assert_equal [ "answer 6" ], (1..6).map { |number| "answer #{number}" }.select { |answer| written.include?(answer) }
+    end
+
+    def looping_run(visits)
+      flow = Definition.create!(host: "dummy", slug: "looping-steps").tap do |made|
+        made.publish_version(made.definition_versions.create!(number: 1, definition: flowing({ "slug" => "looping-steps", "entry" => "a",
+          "nodes" => %w[a b].map { |id| { "id" => id, "type" => "question", "text" => id, "options" => [ "x" ] } },
+          "edges" => [ { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "a" } ] })))
+      end
+      keys = (0...visits).map { |index| [ %w[a b][index % 2], index / 2 + 1 ] }.map { |step, pass| pass == 1 ? step : "#{step}@#{pass}" }
+      Run.start(flow).tap { |run| run.store_visits(keys.to_h { |key| [ key, { "value" => { "result" => "passed", "output" => "output of #{key}" } } ] }) }
+    end
+
+    def outputs_rows_read_during
+      rows = 0
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        sql = payload[:sql]
+        rows += payload[:row_count].to_i if sql.match?(/\A\s*SELECT/i) && sql.include?("easy_flow_step_records") && sql.match?(/outputs|\*/)
+      end
+      yield
+      rows
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber)
+    end
+
+    test "saving the 101st step on a run with 100 step records loads none of the other 100 steps' outputs" do
+      run = Run.find(looping_run(100).id)
+
+      assert_equal 0, outputs_rows_read_during { run.record("a@51", { "result" => "passed" }) }
+    end
+  end
+end

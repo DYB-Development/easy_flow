@@ -116,13 +116,13 @@ module EasyFlow
 
 
     def answers_at_each_step(run)
-      stored = run.reload.read_attribute(:recorded).to_a
+      stored = run.reload.stored_visits.to_a
       runs = [ run, *run.inner_runs ]
       answers = (0..stored.size).map do |taken|
-        run.update_columns(recorded: stored.first(taken).to_h)
+        run.store_visits(stored.first(taken).to_h)
         both_answers(Run.find(run.id))
       end
-      run.update_columns(recorded: stored.to_h)
+      run.store_visits(stored.to_h)
       answers + runs.drop(1).flat_map { |inner| answers_at_each_step(inner) }
     end
 

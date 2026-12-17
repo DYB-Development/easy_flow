@@ -54,5 +54,12 @@ module EasyFlow
 
       assert_equal [ "s6" ], routed
     end
+
+    test "asking a run for its next step answers with the step kept at its last save" do
+      run = five_step_run
+      run.update_columns(next_step_key: "s2@2")
+
+      assert_equal "s2@2", Run.find(run.id).next_step.id
+    end
   end
 end

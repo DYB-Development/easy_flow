@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-18
+
+### Added
+
+- Each saved step record holds a pointer to each earlier step visit and output it read, not a copy of the value. `input_values` reads a step's inputs back through those pointers.
+- A migration moves every run saved before 0.62.0 into step records. A host copies it in with `bin/rails easy_flow:install:migrations` and runs it.
+
+### Changed
+
+- A step is given and reads from storage only the outputs of the earlier steps it names as inputs.
+
 ## [0.62.0] - 2026-12-17
 
 ### Added

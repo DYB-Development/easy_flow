@@ -214,5 +214,18 @@ module EasyFlow
     ensure
       EasyFlow.data_source = nil
     end
+
+    test "reading the current item through its pointer gives the item the step was given, even after the list step runs again" do
+      EasyFlow.data_source = Shelf.new
+      run = current_item_reading_run
+      run.record("outline", { "variants" => %w[short long] })
+      run.advance
+
+      run.record("outline@2", { "variants" => %w[wide narrow] })
+
+      assert_equal [ "long" ], StepRecord.find_by!(run: run, key: "lookup@item2").input_values
+    ensure
+      EasyFlow.data_source = nil
+    end
   end
 end

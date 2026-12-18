@@ -45,5 +45,29 @@ module EasyFlow
     ensure
       EasyFlow.data_source = nil
     end
+
+    def twice_reading_run
+      flow = Definition.create!(host: "dummy", slug: "twice-reading-steps")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "twice-reading-steps", "entry" => "pick",
+        "nodes" => [ { "id" => "pick", "type" => "question", "text" => "Which?", "options" => [ "good" ] },
+                     { "id" => "size", "type" => "question", "text" => "What size?", "options" => [ "large" ] },
+                     { "id" => "lookup", "type" => "read_data", "data" => "stock",
+                       "inputs" => [ { "name" => "sku", "step" => "pick", "output" => "answer" }, { "name" => "size", "step" => "size", "output" => "answer" } ] } ],
+        "edges" => [ { "from" => "pick", "to" => "size" }, { "from" => "size", "to" => "lookup" } ] })))
+      Run.start(flow)
+    end
+
+    test "a saved step that reads two outputs of earlier steps records a pointer to each of them" do
+      EasyFlow.data_source = Shelf.new
+      run = twice_reading_run
+      run.record("pick", "good")
+      run.record("size", "large")
+
+      run.advance
+
+      assert_equal [ { "visit" => "pick", "output" => "answer" }, { "visit" => "size", "output" => "answer" } ], run.step_records.find_by!(key: "lookup").inputs
+    ensure
+      EasyFlow.data_source = nil
+    end
   end
 end

@@ -140,5 +140,27 @@ module EasyFlow
     ensure
       EasyFlow.data_source = nil
     end
+
+    def current_item_reading_run
+      flow = Definition.create!(host: "dummy", slug: "current-item-reading-steps", persists: :each_step)
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "current-item-reading-steps", "entry" => "outline",
+        "nodes" => [ { "id" => "outline", "type" => "question", "text" => "Which?", "options" => [ "both" ] },
+                     { "id" => "variants", "type" => "for_each", "list" => "outline.variants", "holds" => [ "lookup" ] },
+                     { "id" => "lookup", "type" => "read_data", "data" => "stock", "inputs" => [ { "name" => "sku", "current_item" => true } ] } ],
+        "edges" => [ { "from" => "outline", "to" => "variants" }, { "from" => "variants", "to" => "lookup" } ] })))
+      Run.start(flow)
+    end
+
+    test "a saved step that reads the current item records a pointer to that item within the list output of the earlier step's visit" do
+      EasyFlow.data_source = Shelf.new
+      run = current_item_reading_run
+      run.record("outline", { "variants" => %w[short long] })
+
+      run.advance
+
+      assert_equal [ { "visit" => "outline", "output" => "variants", "item" => 2 } ], run.step_records.find_by!(key: "lookup@item2").inputs
+    ensure
+      EasyFlow.data_source = nil
+    end
   end
 end

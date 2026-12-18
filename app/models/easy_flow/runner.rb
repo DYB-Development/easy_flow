@@ -140,7 +140,15 @@ module EasyFlow
       return allowed(node, state).first.to_s if decided?(node, state)
       return @digest.items_ended(visited.id, state) if @digest.repeats?(node)
 
-      acts?(node) ? @registry.fetch(node.type).process(node, state, run: run) : true
+      acts?(node) ? @registry.fetch(node.type).process(node, given_to(node, state), run: run) : true
+    end
+
+    def given_to(node, state)
+      inputs = Array(node.config["inputs"])
+      return state if inputs.empty?
+
+      named_steps = inputs.map { |input| input["current_item"] ? @digest.list_of_items(VisitKey.parse(node.id).step)&.first : input["step"] }
+      state.select { |key, _output| named_steps.include?(VisitKey.parse(key).step) }
     end
 
     def shown(node, run = nil)

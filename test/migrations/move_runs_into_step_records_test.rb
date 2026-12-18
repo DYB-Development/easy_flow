@@ -28,5 +28,20 @@ module EasyFlow
       assert_equal({ step_records: saved, read_back: saved },
         { step_records: moved.step_records.order(:position).pluck(:key, :outputs), read_back: moved.recorded.map { |key, value| [ key.to_s, value ] } })
     end
+
+    test "a run already held as step records reads back the same values and completion times once the host runs the migration" do
+      flow = Definition.create!(host: "dummy", slug: "held-as-records")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "held-as-records", "entry" => "a",
+        "nodes" => [ { "id" => "a", "type" => "question", "text" => "a", "options" => [ "x" ] }, { "id" => "done", "type" => "terminal" } ],
+        "edges" => [ { "from" => "a", "to" => "done" } ] })))
+      run = Run.start(flow)
+      travel_to(Time.utc(2026, 12, 1, 9, 30)) { run.record("a", "x") }
+
+      run_the_migration
+      loaded = Run.find(run.id)
+
+      assert_equal({ recorded: { "a" => "x" }, completed_at: { "a" => Time.utc(2026, 12, 1, 9, 30) } },
+        { recorded: loaded.recorded.stringify_keys, completed_at: loaded.completed_at.stringify_keys })
+    end
   end
 end

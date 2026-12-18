@@ -73,6 +73,19 @@ module EasyFlow
       EasyFlow.data_source = nil
     end
 
+    test "reading a saved step's inputs after the earlier step ran again does not give the later visit's values" do
+      EasyFlow.data_source = Shelf.new
+      run = reading_run
+      run.record("pick", "good")
+      run.advance
+
+      run.record("pick@2", "bad")
+
+      assert_equal [ "good" ], StepRecord.find_by!(run: run, key: "lookup").input_values
+    ensure
+      EasyFlow.data_source = nil
+    end
+
     test "a saved step's record holds no copy of the value of an earlier output it read" do
       EasyFlow.data_source = Shelf.new
       run = reading_run

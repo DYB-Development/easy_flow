@@ -91,5 +91,28 @@ module EasyFlow
     ensure
       EasyFlow.data_source = nil
     end
+
+    def branch_skipping_run
+      flow = Definition.create!(host: "dummy", slug: "branch-skipping-steps")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "branch-skipping-steps", "entry" => "pick",
+        "nodes" => [ { "id" => "pick", "type" => "question", "text" => "Which?", "options" => [ "good", "bad" ] },
+                     { "id" => "reason", "type" => "question", "text" => "Why?", "options" => [ "worn" ] },
+                     { "id" => "lookup", "type" => "read_data", "data" => "stock", "inputs" => [ { "name" => "sku", "step" => "reason", "output" => "answer" } ] } ],
+        "edges" => [ { "from" => "pick", "to" => "lookup", "on" => "good" }, { "from" => "pick", "to" => "reason", "on" => "bad" },
+                     { "from" => "reason", "to" => "lookup" } ] })))
+      Run.start(flow)
+    end
+
+    test "a saved step records no pointer for an input naming an earlier step that has no recorded visit" do
+      EasyFlow.data_source = Shelf.new
+      run = branch_skipping_run
+      run.record("pick", "good")
+
+      run.advance
+
+      assert_equal [], run.step_records.find_by!(key: "lookup").inputs
+    ensure
+      EasyFlow.data_source = nil
+    end
   end
 end

@@ -45,6 +45,28 @@ module EasyFlow
       assert_equal before_the_move, Run.find(run.id).completed_at
     end
 
+    test "a moved run whose stored run count says a repeating step has used all its passes continues to the step after it" do
+      publish = lambda do |slug, nodes, edges|
+        Definition.create!(host: "dummy", slug: slug).tap do |flow|
+          flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => slug, "entry" => nodes.first["id"], "nodes" => nodes, "edges" => edges })))
+        end
+      end
+      quizzes = %w[history-before science-before].map { |slug| publish.call(slug, [ { "id" => "done", "type" => "terminal" } ], []) }
+      event = publish.call("played-before",
+        [ { "id" => "play", "type" => "play_flows", "flows" => quizzes.map { |quiz| quiz.id.to_s } },
+          { "id" => "after", "type" => "question", "text" => "Again?", "options" => [ "no" ] } ],
+        [ { "from" => "play", "to" => "after" } ])
+      run = Run.start(event)
+      run.update_columns(steps_kept: false, step_summary: nil, next_step_key: nil, ready_step_keys: nil, recorded: {
+        "play" => { "value" => "ended", "completed_at" => "2026-12-01T09:30:00Z", "run_count" => 2 } })
+
+      run_the_migration
+      moved = Run.find(run.id)
+      moved.advance
+
+      assert_equal "after", moved.next_step&.id
+    end
+
     test "a run already held as step records reads back the same values and completion times once the host runs the migration" do
       flow = Definition.create!(host: "dummy", slug: "held-as-records")
       flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "held-as-records", "entry" => "a",

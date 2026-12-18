@@ -168,5 +168,25 @@ module EasyFlow
     ensure
       EasyFlow.registry.instance_variable_get(:@step_types).delete(:probe)
     end
+
+    test "a run ending on a step that names 2 of its 5 earlier steps reads no unnamed step's record from storage" do
+      EasyFlow.step(:probe) { process { |_node, _state| "done" } }
+      earlier = STEPS.first(5)
+      flow = Definition.create!(host: "dummy", slug: "ends-on-named-inputs")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "ends-on-named-inputs", "entry" => "s1",
+        "nodes" => earlier.map { |id| { "id" => id, "type" => "question", "text" => id, "options" => [ "x" ] } } +
+          [ { "id" => "work", "type" => "probe", "inputs" => [ { "name" => "first", "step" => "s2", "output" => "answer" }, { "name" => "second", "step" => "s4", "output" => "answer" } ] },
+            { "id" => "done", "type" => "terminal", "output" => "answered" } ],
+        "edges" => (earlier + %w[work done]).each_cons(2).map { |from, to| { "from" => from, "to" => to } } })))
+      run = Run.start(flow)
+      earlier.each { |id| run.record(id, "answer of #{id}") }
+      run = Run.find(run.id)
+
+      read = values_read_from_step_records_during { run.advance }
+
+      assert_equal [], %w[s1 s3 s5].select { |id| read.include?("answer of #{id}") }
+    ensure
+      EasyFlow.registry.instance_variable_get(:@step_types).delete(:probe)
+    end
   end
 end

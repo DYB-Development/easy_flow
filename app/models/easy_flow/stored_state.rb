@@ -29,6 +29,10 @@ module EasyFlow
       rest.empty? || found.nil? ? found : found.dig(*rest)
     end
 
+    def keys
+      @latest ? to_h.keys : @steps.keys
+    end
+
     def empty?
       @steps.last_key.nil?
     end

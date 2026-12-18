@@ -110,5 +110,41 @@ module EasyFlow
 
       assert_equal 0, outputs_rows_read_during { run.record("a@51", { "result" => "passed" }) }
     end
+
+    def values_read_from_step_records_during
+      values = []
+      reading_again = false
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        next if reading_again || !payload[:sql].match?(/\A\s*SELECT.*easy_flow_step_records/im)
+
+        reading_again = true
+        values.concat(ActiveRecord::Base.lease_connection.select_all(payload[:sql], "Read again", payload[:binds]).rows.flatten)
+        reading_again = false
+      end
+      yield
+      values.join("\n")
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber)
+    end
+
+    test "running a step that names 2 of its 5 earlier steps reads no unnamed step's outputs from storage" do
+      EasyFlow.step(:probe) { process { |_node, _state| "done" } }
+      earlier = STEPS.first(5)
+      flow = Definition.create!(host: "dummy", slug: "two-of-five-steps")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "two-of-five-steps", "entry" => "s1",
+        "nodes" => earlier.map { |id| { "id" => id, "type" => "question", "text" => id, "options" => [ "x" ] } } +
+          [ { "id" => "work", "type" => "probe", "inputs" => [ { "name" => "first", "step" => "s2", "output" => "answer" }, { "name" => "second", "step" => "s4", "output" => "answer" } ] },
+            { "id" => "later", "type" => "question", "text" => "later", "options" => [ "x" ] } ],
+        "edges" => (earlier + %w[work later]).each_cons(2).map { |from, to| { "from" => from, "to" => to } } })))
+      run = Run.start(flow)
+      earlier.each { |id| run.record(id, "answer of #{id}") }
+      run = Run.find(run.id)
+
+      read = values_read_from_step_records_during { run.advance }
+
+      assert_equal [], %w[s1 s3 s5].select { |id| read.include?("answer of #{id}") }
+    ensure
+      EasyFlow.registry.instance_variable_get(:@step_types).delete(:probe)
+    end
   end
 end

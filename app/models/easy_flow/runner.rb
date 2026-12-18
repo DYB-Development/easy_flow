@@ -30,7 +30,7 @@ module EasyFlow
 
     def run(progress)
       while (node = going_on(progress))
-        progress.record(node.id, result_of(node, named(progress.recorded), progress.run))
+        progress.record(node.id, result_of(node, state_of(progress), progress.run))
       end
       waiting = waiting_step(progress)
       progress.start_inner(waiting) if waiting && starts_a_flow?(waiting)
@@ -71,7 +71,7 @@ module EasyFlow
     private
 
     def going_on(progress)
-      state = named(progress.recorded)
+      state = state_of(progress)
       ready_steps(progress, state).find do |node|
         goes_on?(node, state, latest_times(progress)) && (progress.saved? || refusal_of(node).nil?)
       end
@@ -84,9 +84,13 @@ module EasyFlow
     end
 
     def waiting_step(progress)
-      return progress.run.next_step(progress.run.recorded) if progress.run
+      return progress.run.next_step if progress.run
 
       @digest.next_step(named(progress.recorded), named(progress.completed_at))
+    end
+
+    def state_of(progress)
+      progress.run ? progress.run.state : named(progress.recorded)
     end
 
     def latest_times(progress)
@@ -116,7 +120,7 @@ module EasyFlow
     end
 
     def allowed(node, state)
-      @host&.answers_allowed(node, state.symbolize_keys)
+      @host.answers_allowed(node, state.to_h.symbolize_keys) if @host&.limits_answers?
     end
 
     def narrowed(display, node, state)
@@ -150,10 +154,11 @@ module EasyFlow
 
     def given_to(node, state)
       inputs = Array(node.config["inputs"])
-      return state if inputs.empty?
+      return state.to_h if inputs.empty?
 
       named_steps = inputs.map { |input| input["current_item"] ? @digest.list_of_items(VisitKey.parse(node.id).step)&.first : input["step"] }
-      named_state = state.select { |key, _output| named_steps.include?(VisitKey.parse(key).step) }
+      named_keys = state.keys.select { |key| named_steps.include?(VisitKey.parse(key).step) }
+      named_state = named_keys.index_with { |key| state[key] }
       named_state.merge(VisitKey.latest_values(named_state))
     end
 

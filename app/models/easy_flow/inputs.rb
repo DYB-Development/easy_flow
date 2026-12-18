@@ -19,6 +19,8 @@ module EasyFlow
 
     def self.pointers_of(node, visit_keys)
       Array(node&.config&.dig("inputs")).filter_map do |input|
+        next if input["from_run_owner"]
+
         visit = latest_visit_of(input["step"], VisitKey.parse(node.id), visit_keys)
         { "visit" => visit, "output" => input["output"] } if visit
       end

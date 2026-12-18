@@ -114,5 +114,31 @@ module EasyFlow
     ensure
       EasyFlow.data_source = nil
     end
+
+    def per_item_reading_run
+      flow = Definition.create!(host: "dummy", slug: "per-item-reading-steps", persists: :each_step)
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "per-item-reading-steps", "entry" => "outline",
+        "nodes" => [ { "id" => "outline", "type" => "question", "text" => "Which?", "options" => [ "both" ] },
+                     { "id" => "variants", "type" => "for_each", "list" => "outline.variants", "holds" => [ "write", "lookup" ] },
+                     { "id" => "write", "type" => "question", "text" => "Copy?", "options" => [ "good" ] },
+                     { "id" => "lookup", "type" => "read_data", "data" => "stock", "inputs" => [ { "name" => "sku", "step" => "write", "output" => "answer" } ] } ],
+        "edges" => [ { "from" => "outline", "to" => "variants" }, { "from" => "variants", "to" => "write" }, { "from" => "write", "to" => "lookup" } ] })))
+      Run.start(flow)
+    end
+
+    test "a saved step inside a For each records a pointer to the held step's visit for the same item and pass" do
+      EasyFlow.data_source = Shelf.new
+      run = per_item_reading_run
+      run.record("outline", { "variants" => %w[short long] })
+      run.record("write@item1", "good")
+      run.advance
+      run.record("write@item2", "good")
+
+      run.advance
+
+      assert_equal [ { "visit" => "write@item2", "output" => "answer" } ], run.step_records.find_by!(key: "lookup@item2").inputs
+    ensure
+      EasyFlow.data_source = nil
+    end
   end
 end

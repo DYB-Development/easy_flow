@@ -67,6 +67,23 @@ module EasyFlow
       assert_equal "after", moved.next_step&.id
     end
 
+    test "a moved run with a later step recorded ahead of an unanswered earlier one waits at the earlier step and ends only once it is answered" do
+      flow = Definition.create!(host: "dummy", slug: "ahead-before")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "ahead-before", "entry" => "a",
+        "nodes" => %w[a b].map { |id| { "id" => id, "type" => "question", "text" => id, "options" => [ "x" ] } } + [ { "id" => "done", "type" => "terminal" } ],
+        "edges" => [ { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "done" } ] })))
+      run = Run.start(flow)
+      run.update_columns(steps_kept: false, step_summary: nil, next_step_key: nil, ready_step_keys: nil, recorded: {
+        "b" => { "value" => "x", "completed_at" => "2026-12-01T09:30:00Z", "ahead" => true } })
+
+      run_the_migration
+      moved = Run.find(run.id)
+      before_the_answer = [ moved.next_step&.id, moved.ended_at_end? ]
+      moved.record("a", "x")
+
+      assert_equal [ [ "a", false ], true ], [ before_the_answer, moved.ended_at_end? ]
+    end
+
     test "a run already held as step records reads back the same values and completion times once the host runs the migration" do
       flow = Definition.create!(host: "dummy", slug: "held-as-records")
       flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "held-as-records", "entry" => "a",

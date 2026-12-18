@@ -140,7 +140,12 @@ module EasyFlow
       return allowed(node, state).first.to_s if decided?(node, state)
       return @digest.items_ended(visited.id, state) if @digest.repeats?(node)
 
-      acts?(node) ? @registry.fetch(node.type).process(node, given_to(node, state), run: run) : true
+      acts?(node) ? @registry.fetch(node.type).process(on_its_item(node, visited), given_to(node, state), run: run) : true
+    end
+
+    def on_its_item(node, visited)
+      reads_current_item = Array(node.config["inputs"]).any? { |input| input["current_item"] }
+      reads_current_item ? node.with(id: visited.id) : node
     end
 
     def given_to(node, state)

@@ -46,6 +46,20 @@ module EasyFlow
       EasyFlow.data_source = nil
     end
 
+    test "a saved step's record shows the step's own outputs alongside the pointers to its inputs" do
+      EasyFlow.data_source = Shelf.new
+      run = reading_run
+      run.record("pick", "good")
+      run.advance
+
+      record = StepRecord.find_by!(run: run, key: "lookup")
+
+      assert_equal({ "outputs" => { "title" => "Boots", "result" => "passed" }, "inputs" => [ { "visit" => "pick", "output" => "answer" } ] },
+        record.attributes.slice("outputs", "inputs"))
+    ensure
+      EasyFlow.data_source = nil
+    end
+
     def twice_reading_run
       flow = Definition.create!(host: "dummy", slug: "twice-reading-steps")
       flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "twice-reading-steps", "entry" => "pick",

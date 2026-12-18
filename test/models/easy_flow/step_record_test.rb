@@ -193,6 +193,21 @@ module EasyFlow
       EasyFlow.data_source = nil
     end
 
+    test "a saved step keeps its pointers when the run rewrites its step records to discard the last step" do
+      EasyFlow.data_source = Shelf.new
+      run = per_item_reading_run
+      run.record("outline", { "variants" => %w[short long] })
+      run.record("write@item1", "good")
+      run.advance
+      run.record("write@item2", "good")
+
+      run.discard_last
+
+      assert_equal [ { "visit" => "write@item1", "output" => "answer" } ], run.step_records.find_by!(key: "lookup@item1").inputs
+    ensure
+      EasyFlow.data_source = nil
+    end
+
     def current_item_reading_run
       flow = Definition.create!(host: "dummy", slug: "current-item-reading-steps", persists: :each_step)
       flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "current-item-reading-steps", "entry" => "outline",

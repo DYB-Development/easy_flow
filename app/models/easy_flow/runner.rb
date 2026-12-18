@@ -148,7 +148,8 @@ module EasyFlow
       return state if inputs.empty?
 
       named_steps = inputs.map { |input| input["current_item"] ? @digest.list_of_items(VisitKey.parse(node.id).step)&.first : input["step"] }
-      state.select { |key, _output| named_steps.include?(VisitKey.parse(key).step) }
+      named_state = state.select { |key, _output| named_steps.include?(VisitKey.parse(key).step) }
+      named_state.merge(VisitKey.latest_values(named_state))
     end
 
     def shown(node, run = nil)

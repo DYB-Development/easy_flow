@@ -182,7 +182,7 @@ module EasyFlow
     end
 
     def input_pointers(key)
-      Inputs.pointers_of(digest.step(key)&.with(id: key), step_records.order(:position).pluck(:key))
+      Inputs.pointers_of(digest.step(key)&.with(id: key), step_records.order(:position).pluck(:key), digest: digest)
     end
 
     def visit_at(key)

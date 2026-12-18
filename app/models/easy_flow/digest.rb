@@ -82,6 +82,11 @@ module EasyFlow
       items_of(box, latest_values(state))[visit.item - 1] if box && visit.item
     end
 
+    def list_of_items(key)
+      box = holder_of(key)
+      step_type(box).list_named_by(box).split(".", 2) if box
+    end
+
     def items_ended(id, state)
       box = step(id)
       problem = list_problem(box, latest_values(state))

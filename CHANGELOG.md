@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.63.1] - 2026-12-18
+
+### Changed
+
+- The README and the develop, info and install experts teach `run.next_step` with no argument and `EasyFlow::Inputs.values_of(step, run.state, run: run)` for a stored run, in place of calls that read every step of the run.
+- The experts describe step records, the kept next step and ready steps, `recorded_key?`, input pointers with `input_values`, `store_visits`, and the two migrations a host copies in.
+
 ## [0.63.0] - 2026-12-18
 
 ### Added

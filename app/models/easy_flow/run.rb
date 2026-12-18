@@ -234,7 +234,7 @@ module EasyFlow
     def worked_out_ended_at_end?
       return false if waiting_after_last
 
-      digest.ended_at_end?(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
+      digest.ended_at_end?(*path_unless_ended_after_last, fast_visits)
     end
 
     def worked_out_stopped_on_loop
@@ -244,11 +244,17 @@ module EasyFlow
     end
 
     def worked_out_output
-      digest.output(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
+      digest.output(*path_unless_ended_after_last, fast_visits)
     end
 
     def worked_out_end_mark
-      digest.end_mark(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
+      digest.end_mark(*path_unless_ended_after_last, fast_visits)
+    end
+
+    def path_unless_ended_after_last
+      return [ {}, {} ] if fast_visits && digest.ends_after_last?(fast_visits)
+
+      [ recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s) ]
     end
 
     def visit_summary

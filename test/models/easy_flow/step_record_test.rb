@@ -242,5 +242,30 @@ module EasyFlow
     ensure
       EasyFlow.data_source = nil
     end
+
+    test "a step that names inputs is not given the output of an earlier step it does not name" do
+      given = []
+      EasyFlow.step(:probe) do
+        process do |_node, state|
+          given << state["colour"]
+          "done"
+        end
+      end
+      flow = Definition.create!(host: "dummy", slug: "unnamed-reading-steps")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "unnamed-reading-steps", "entry" => "pick",
+        "nodes" => [ { "id" => "pick", "type" => "question", "text" => "Which?", "options" => [ "good" ] },
+                     { "id" => "colour", "type" => "question", "text" => "What colour?", "options" => [ "red" ] },
+                     { "id" => "work", "type" => "probe", "inputs" => [ { "name" => "sku", "step" => "pick", "output" => "answer" } ] } ],
+        "edges" => [ { "from" => "pick", "to" => "colour" }, { "from" => "colour", "to" => "work" } ] })))
+      run = Run.start(flow)
+      run.record("pick", "good")
+      run.record("colour", "red")
+
+      run.advance
+
+      assert_equal [ nil ], given
+    ensure
+      EasyFlow.registry.instance_variable_get(:@step_types).delete(:probe)
+    end
   end
 end

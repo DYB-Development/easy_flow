@@ -176,9 +176,13 @@ module EasyFlow
       summary = StoredSteps.summary_after(step_summary.to_h, key, visit, existed: existed, previous: (visit_at(key) if existed))
       step_record = existed ? step_records.find_by!(key: key) : step_records.build(key: key, position: summary["position"])
       step_record.update!(step: key.split("@").first, outputs: visit["value"], completed_at: visit["completed_at"] && Visits.time_of(visit["completed_at"]),
-        visit_run_count: visit["run_count"], ahead: visit["ahead"] || false, run_count: summary.dig("steps", key.split("@").first, "runs"))
+        visit_run_count: visit["run_count"], ahead: visit["ahead"] || false, run_count: summary.dig("steps", key.split("@").first, "runs"), inputs: input_pointers(key))
       update_columns(step_summary: summary)
       forget_visits
+    end
+
+    def input_pointers(key)
+      Inputs.pointers_of(digest.step(key)&.with(id: key), step_records.order(:position).pluck(:key))
     end
 
     def visit_at(key)

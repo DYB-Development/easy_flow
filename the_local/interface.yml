@@ -28,6 +28,8 @@ develop:
   - run_address
   - find_run
   - EasyFlow::Run
+  - EasyFlow::StepRecord
+  - easy_flow_run_view
   - EasyFlow::QuestionRunner
 
 sources:
@@ -64,6 +66,11 @@ sources:
   - app/jobs/easy_flow/advance_parent_job.rb
   - app/models/easy_flow/progress/kept.rb
   - app/models/easy_flow/run.rb
+  - app/models/easy_flow/step_record.rb
+  - app/models/easy_flow/stored_steps.rb
+  - app/models/easy_flow/stored_state.rb
+  - app/helpers/easy_flow/run_view_helper.rb
+  - README.md
   - app/models/easy_flow/runner.rb
   - app/models/easy_flow/digest.rb
   - app/models/easy_flow/validator.rb
@@ -82,3 +89,7 @@ sources:
   - db/migrate/20260924130000_add_host_to_easy_flow_definitions.rb
   - db/migrate/20261207190144_move_easy_flow_versions_onto_lineage.rb
   - db/migrate/20261208211332_drop_easy_flow_versions.rb
+  - db/migrate/20261216161628_fill_in_run_counts_in_easy_flow_runs.rb
+  - db/migrate/20261216191311_mark_steps_recorded_ahead_in_easy_flow_runs.rb
+  - db/migrate/20261217183410_create_easy_flow_step_records.rb
+  - db/migrate/20261218164655_move_easy_flow_runs_into_step_records.rb

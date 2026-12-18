@@ -16,11 +16,15 @@ Each visit of a held step is recorded under its item number, counting from 1, su
 
 ### Steps ready now
 
-`run.next_step(run.recorded)` names one step, as it always has. `run.ready_steps` names every step that may run now. Outside a For each step it holds the next step alone. Inside one it holds the next held step of each unfinished item, never more than `concurrency` of them, in list order.
+`run.next_step` names one step, as it always has. `run.ready_steps` names every step that may run now. Outside a For each step it holds the next step alone. Inside one it holds the next held step of each unfinished item, never more than `concurrency` of them, in list order.
 
 ```ruby
 run.ready_steps.map(&:id)
 # => ["write@item1", "write@item2", "write@item3"]
+step = run.next_step
+step.id
+# => "write@item1"
+inputs = EasyFlow::Inputs.values_of(step, run.state, run: run)
 run.record("write@item2", { "result" => "passed" })
 run.advance
 run.ready_steps.map(&:id)
@@ -55,3 +59,42 @@ The run then leaves on a `failed` connection that leaves the box from a held ste
 ### Reaching it again
 
 A run that comes back to a For each step, through a later step that loops back to it or to a step before it, runs the held steps again for each item of the list as it stands then. The second pass records its visits with a pass number after the item, such as `write@item2@pass2` and `write@item2@pass2@2`, and the third pass with `pass3`. The first pass's keys carry no pass number. The For each step records each pass's outputs under its own visit, `variants` for the first and `variants@2` for the second, so both stay readable, and a step after the box reads the latest pass. A held step's input naming another held step reads that step's output for the same item in the same pass.
+
+## Reading a stored run
+
+Each step visit of a run is stored as its own step record, `EasyFlow::StepRecord`, holding the visit's outputs, its run counts and the time it was completed. Saving a step writes only that step's record.
+
+A step record's `inputs` hold a pointer to each earlier visit and output the step read, not a copy of the value. `step_record.input_values` reads those values back through the pointers.
+
+A run keeps its next step, its ready steps and its ending, worked out each time a step is saved. These calls read what the run kept and load no step's outputs:
+
+- `run.next_step` names the step the run is stopped at.
+- `run.ready_steps` names every step that may run now.
+- `run.ended_at_end?`, `run.stopped_on_loop`, `run.output` and `run.end_mark` say how the run ended.
+- `run.recorded_key?(step_id)` says whether the run holds one visit key.
+
+`run.next_step(run.recorded)` and `run.ready_steps(run.recorded)` give the same answer, but first read every step record of the run. Code that runs once per step, or once per run in a list, calls them with no argument.
+
+To read a step's named inputs from a stored run, pass `run.state`, which reads only the visits the step names:
+
+```ruby
+step = run.next_step
+EasyFlow::Inputs.values_of(step, run.state, run: run)
+```
+
+A step is given and reads only the outputs of the earlier steps it names as inputs.
+
+`run.recorded`, `run.completed_at`, `run.stored_visits` and `run.walked(...)` read every step record of the run. Use them where the whole run is needed, such as a completion page or a summary of every answer.
+
+The kept answers are worked out when a step is saved. A step type of the app's own whose `route` reads data outside the run keeps the answer worked out at that save, and a change to that data is not seen until the run's next save.
+
+Code that wrote a run's `recorded` column directly calls `run.store_visits(hash)` instead, which replaces the run's step records with the visits given and works out its kept answers again.
+
+### Upgrading to step records
+
+Two migrations come with this change. A host copies them in with `bin/rails easy_flow:install:migrations` and runs them:
+
+- The first adds the step records table and the run's kept-answer columns. Its column changes are marked checked for a host that uses strong_migrations.
+- The second moves every run saved before 0.62.0 into step records. It cannot be run back.
+
+A run saved before 0.62.0 and not yet moved keeps working, and works out its answers from its whole run on every call.

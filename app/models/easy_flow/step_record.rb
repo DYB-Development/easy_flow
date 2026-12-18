@@ -6,8 +6,9 @@ module EasyFlow
 
     def input_values
       inputs.map do |pointer|
-        visit, output = pointer.values_at("visit", "output")
-        CompletedAt.value_of({ visit => run.step_records.find_by!(key: visit).outputs }, {}, visit, output)
+        visit, output, item = pointer.values_at("visit", "output", "item")
+        value = CompletedAt.value_of({ visit => run.step_records.find_by!(key: visit).outputs }, {}, visit, output)
+        item ? value[item - 1] : value
       end
     end
   end

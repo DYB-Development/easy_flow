@@ -60,6 +60,18 @@ module EasyFlow
       EasyFlow.data_source = nil
     end
 
+    test "a saved step's record holds no copy of the value of an earlier output it read" do
+      EasyFlow.data_source = Shelf.new
+      run = reading_run
+      run.record("pick", "good")
+
+      run.advance
+
+      assert_not_includes StepRecord.find_by!(run: run, key: "lookup").attributes.to_json, "\"good\""
+    ensure
+      EasyFlow.data_source = nil
+    end
+
     def twice_reading_run
       flow = Definition.create!(host: "dummy", slug: "twice-reading-steps")
       flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "twice-reading-steps", "entry" => "pick",

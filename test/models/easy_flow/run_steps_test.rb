@@ -146,5 +146,27 @@ module EasyFlow
     ensure
       EasyFlow.registry.instance_variable_get(:@step_types).delete(:probe)
     end
+
+    test "running a step whose input names a step visited more than once reads no earlier visit's outputs from storage" do
+      EasyFlow.step(:probe) { process { |_node, _state| "done" } }
+      flow = Definition.create!(host: "dummy", slug: "revisited-input-steps")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "revisited-input-steps", "entry" => "pick",
+        "nodes" => [ { "id" => "pick", "type" => "question", "text" => "Which?", "options" => [ "accepted-answer", "rejected-answer" ] },
+                     { "id" => "fork", "type" => "switch", "step" => "pick" },
+                     { "id" => "work", "type" => "probe", "inputs" => [ { "name" => "sku", "step" => "pick", "output" => "answer" } ] },
+                     { "id" => "later", "type" => "question", "text" => "later", "options" => [ "x" ] } ],
+        "edges" => [ { "from" => "pick", "to" => "fork" }, { "from" => "fork", "to" => "pick", "on" => "rejected-answer" },
+                     { "from" => "fork", "to" => "work", "on" => "accepted-answer" }, { "from" => "work", "to" => "later" } ] })))
+      run = Run.start(flow)
+      run.record("pick", "rejected-answer")
+      run.record("pick@2", "accepted-answer")
+      run = Run.find(run.id)
+
+      read = values_read_from_step_records_during { run.advance }
+
+      assert_not_includes read, "rejected-answer"
+    ensure
+      EasyFlow.registry.instance_variable_get(:@step_types).delete(:probe)
+    end
   end
 end

@@ -69,5 +69,27 @@ module EasyFlow
     ensure
       EasyFlow.data_source = nil
     end
+
+    def owner_reading_run
+      flow = Definition.create!(host: "dummy", slug: "owner-reading-steps")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "owner-reading-steps", "entry" => "pick",
+        "nodes" => [ { "id" => "pick", "type" => "question", "text" => "Which?", "options" => [ "good" ] },
+                     { "id" => "lookup", "type" => "read_data", "data" => "stock",
+                       "inputs" => [ { "name" => "sku", "from_run_owner" => true, "step" => "pick", "output" => "answer" } ] } ],
+        "edges" => [ { "from" => "pick", "to" => "lookup" } ] })))
+      Run.start(flow)
+    end
+
+    test "a saved step records no pointer for an input that reads the run's owner, even with an earlier step still named on it" do
+      EasyFlow.data_source = Shelf.new
+      run = owner_reading_run
+      run.record("pick", "good")
+
+      run.advance
+
+      assert_equal [], run.step_records.find_by!(key: "lookup").inputs
+    ensure
+      EasyFlow.data_source = nil
+    end
   end
 end

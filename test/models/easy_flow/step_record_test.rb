@@ -306,5 +306,23 @@ module EasyFlow
 
       assert_equal 1, run.recorded[:tally]
     end
+
+    test "a step inside a For each with a current-item input is still given its own item from the list step's output" do
+      given = []
+      shelf = Shelf.new
+      shelf.define_singleton_method(:carry_out) do |_name, values|
+        given << values["sku"]
+        {}
+      end
+      EasyFlow.data_source = shelf
+      run = current_item_reading_run
+      run.record("outline", { "variants" => %w[short long] })
+
+      run.advance
+
+      assert_equal %w[short long], given
+    ensure
+      EasyFlow.data_source = nil
+    end
   end
 end

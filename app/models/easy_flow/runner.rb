@@ -158,8 +158,14 @@ module EasyFlow
 
       named_steps = inputs.map { |input| input["current_item"] ? @digest.list_of_items(VisitKey.parse(node.id).step)&.first : input["step"] }
       named_keys = state.keys.select { |key| named_steps.include?(VisitKey.parse(key).step) }
-      named_state = named_keys.index_with { |key| state[key] }
-      named_state.merge(VisitKey.latest_values(named_state))
+      latest_keys = VisitKey.latest_values(named_keys.index_by(&:itself))
+      named_state = named_keys.reject { |key| superseded?(key, latest_keys) }.index_with { |key| state[key] }
+      named_state.merge(latest_keys.transform_values { |key| state[key] })
+    end
+
+    def superseded?(key, latest_keys)
+      visit = VisitKey.parse(key)
+      visit.item.nil? && visit.pass == 1 && latest_keys[visit.step] != key
     end
 
     def shown(node, run = nil)

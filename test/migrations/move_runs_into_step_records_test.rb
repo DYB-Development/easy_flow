@@ -29,6 +29,22 @@ module EasyFlow
         { step_records: moved.step_records.order(:position).pluck(:key, :outputs), read_back: moved.recorded.map { |key, value| [ key.to_s, value ] } })
     end
 
+    test "a moved run reads back the same completion time for each step as before the move" do
+      flow = Definition.create!(host: "dummy", slug: "timed-before")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "timed-before", "entry" => "a",
+        "nodes" => %w[a b].map { |id| { "id" => id, "type" => "question", "text" => id, "options" => [ "x" ] } } + [ { "id" => "done", "type" => "terminal" } ],
+        "edges" => [ { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "done" } ] })))
+      run = Run.start(flow)
+      run.update_columns(steps_kept: false, step_summary: nil, recorded: {
+        "a" => { "value" => "x", "completed_at" => "2026-12-01T09:30:00Z" },
+        "b" => { "value" => "x", "completed_at" => "2026-12-02T17:45:12Z" } })
+      before_the_move = Run.find(run.id).completed_at
+
+      run_the_migration
+
+      assert_equal before_the_move, Run.find(run.id).completed_at
+    end
+
     test "a run already held as step records reads back the same values and completion times once the host runs the migration" do
       flow = Definition.create!(host: "dummy", slug: "held-as-records")
       flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "held-as-records", "entry" => "a",

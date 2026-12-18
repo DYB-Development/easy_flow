@@ -17,14 +17,22 @@ module EasyFlow
       Array(node.config["inputs"]).to_h { |input| [ input["name"], value_of(node, input, state, run) ] }
     end
 
-    def self.pointers_of(node, visit_keys)
+    def self.pointers_of(node, visit_keys, digest:)
       Array(node&.config&.dig("inputs")).filter_map do |input|
         next if input["from_run_owner"]
+        next item_pointer(VisitKey.parse(node.id), visit_keys, digest) if input["current_item"]
 
         visit = latest_visit_of(input["step"], VisitKey.parse(node.id), visit_keys)
         { "visit" => visit, "output" => input["output"] } if visit
       end
     end
+
+    def self.item_pointer(reader, visit_keys, digest)
+      step, output = digest.list_of_items(reader.step)
+      visit = latest_visit_of(step, reader, visit_keys)
+      { "visit" => visit, "output" => output, "item" => reader.item } if visit
+    end
+    private_class_method :item_pointer
 
     def self.value_of(node, input, state, run)
       return run&.owner_id if input["from_run_owner"]

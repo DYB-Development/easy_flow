@@ -268,6 +268,31 @@ module EasyFlow
       EasyFlow.registry.instance_variable_get(:@step_types).delete(:probe)
     end
 
+    test "a step whose input names a step visited more than once is given the latest visit's output" do
+      given = []
+      EasyFlow.step(:probe) do
+        process do |_node, state|
+          given << state["pick"]
+          "done"
+        end
+      end
+      flow = Definition.create!(host: "dummy", slug: "revisited-reading-steps")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "revisited-reading-steps", "entry" => "pick",
+        "nodes" => [ { "id" => "pick", "type" => "question", "text" => "Which?", "options" => [ "good", "bad" ] },
+                     { "id" => "fork", "type" => "switch", "step" => "pick" },
+                     { "id" => "work", "type" => "probe", "inputs" => [ { "name" => "sku", "step" => "pick", "output" => "answer" } ] } ],
+        "edges" => [ { "from" => "pick", "to" => "fork" }, { "from" => "fork", "to" => "pick", "on" => "bad" }, { "from" => "fork", "to" => "work", "on" => "good" } ] })))
+      run = Run.start(flow)
+      run.record("pick", "bad")
+      run.record("pick@2", "good")
+
+      run.advance
+
+      assert_equal [ "good" ], given
+    ensure
+      EasyFlow.registry.instance_variable_get(:@step_types).delete(:probe)
+    end
+
     test "a step whose type has no inputs setting is still given the earlier output it reads" do
       flow = Definition.create!(host: "dummy", slug: "counting-steps")
       flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "counting-steps", "entry" => "pick",

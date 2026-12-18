@@ -71,6 +71,10 @@ module EasyFlow
       visit_summary.recorded.dup
     end
 
+    def state
+      visit_summary.state
+    end
+
     def run_count(step_id)
       visit_summary.run_count(step_id)
     end
@@ -128,7 +132,7 @@ module EasyFlow
     def held_until
       stopped_at = next_step or return
       node = digest.step(stopped_at.id)
-      EasyFlow.registry.fetch(stopped_at.type).held_until(node, recorded.transform_keys(&:to_s), latest_completed_at)
+      EasyFlow.registry.fetch(stopped_at.type).held_until(node, state, latest_completed_at)
     end
 
     def waiting_on
@@ -230,7 +234,7 @@ module EasyFlow
     def worked_out_ended_at_end?
       return false if waiting_after_last
 
-      digest.ended_at_end?(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
+      digest.ended_at_end?(*path_unless_ended_after_last, fast_visits)
     end
 
     def worked_out_stopped_on_loop
@@ -240,11 +244,17 @@ module EasyFlow
     end
 
     def worked_out_output
-      digest.output(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
+      digest.output(*path_unless_ended_after_last, fast_visits)
     end
 
     def worked_out_end_mark
-      digest.end_mark(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
+      digest.end_mark(*path_unless_ended_after_last, fast_visits)
+    end
+
+    def path_unless_ended_after_last
+      return [ {}, {} ] if fast_visits && digest.ends_after_last?(fast_visits)
+
+      [ recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s) ]
     end
 
     def visit_summary

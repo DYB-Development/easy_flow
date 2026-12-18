@@ -57,6 +57,10 @@ module EasyFlow
       true
     end
 
+    def limits_answers?
+      @allowed_answers.present?
+    end
+
     def answers_allowed(step, answers)
       @allowed_answers&.call(step, answers)
     end

@@ -242,5 +242,87 @@ module EasyFlow
     ensure
       EasyFlow.data_source = nil
     end
+
+    test "a step that names inputs is not given the output of an earlier step it does not name" do
+      given = []
+      EasyFlow.step(:probe) do
+        process do |_node, state|
+          given << state["colour"]
+          "done"
+        end
+      end
+      flow = Definition.create!(host: "dummy", slug: "unnamed-reading-steps")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "unnamed-reading-steps", "entry" => "pick",
+        "nodes" => [ { "id" => "pick", "type" => "question", "text" => "Which?", "options" => [ "good" ] },
+                     { "id" => "colour", "type" => "question", "text" => "What colour?", "options" => [ "red" ] },
+                     { "id" => "work", "type" => "probe", "inputs" => [ { "name" => "sku", "step" => "pick", "output" => "answer" } ] } ],
+        "edges" => [ { "from" => "pick", "to" => "colour" }, { "from" => "colour", "to" => "work" } ] })))
+      run = Run.start(flow)
+      run.record("pick", "good")
+      run.record("colour", "red")
+
+      run.advance
+
+      assert_equal [ nil ], given
+    ensure
+      EasyFlow.registry.instance_variable_get(:@step_types).delete(:probe)
+    end
+
+    test "a step whose input names a step visited more than once is given the latest visit's output" do
+      given = []
+      EasyFlow.step(:probe) do
+        process do |_node, state|
+          given << state["pick"]
+          "done"
+        end
+      end
+      flow = Definition.create!(host: "dummy", slug: "revisited-reading-steps")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "revisited-reading-steps", "entry" => "pick",
+        "nodes" => [ { "id" => "pick", "type" => "question", "text" => "Which?", "options" => [ "good", "bad" ] },
+                     { "id" => "fork", "type" => "switch", "step" => "pick" },
+                     { "id" => "work", "type" => "probe", "inputs" => [ { "name" => "sku", "step" => "pick", "output" => "answer" } ] } ],
+        "edges" => [ { "from" => "pick", "to" => "fork" }, { "from" => "fork", "to" => "pick", "on" => "bad" }, { "from" => "fork", "to" => "work", "on" => "good" } ] })))
+      run = Run.start(flow)
+      run.record("pick", "bad")
+      run.record("pick@2", "good")
+
+      run.advance
+
+      assert_equal [ "good" ], given
+    ensure
+      EasyFlow.registry.instance_variable_get(:@step_types).delete(:probe)
+    end
+
+    test "a step whose type has no inputs setting is still given the earlier output it reads" do
+      flow = Definition.create!(host: "dummy", slug: "counting-steps")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "counting-steps", "entry" => "pick",
+        "nodes" => [ { "id" => "pick", "type" => "question", "text" => "Which?", "options" => [ "good" ] },
+                     { "id" => "tally", "type" => "count", "step" => "pick", "answer" => "good" } ],
+        "edges" => [ { "from" => "pick", "to" => "tally" } ] })))
+      run = Run.start(flow)
+      run.record("pick", "good")
+
+      run.advance
+
+      assert_equal 1, run.recorded[:tally]
+    end
+
+    test "a step inside a For each with a current-item input is still given its own item from the list step's output" do
+      given = []
+      shelf = Shelf.new
+      shelf.define_singleton_method(:carry_out) do |_name, values|
+        given << values["sku"]
+        {}
+      end
+      EasyFlow.data_source = shelf
+      run = current_item_reading_run
+      run.record("outline", { "variants" => %w[short long] })
+
+      run.advance
+
+      assert_equal %w[short long], given
+    ensure
+      EasyFlow.data_source = nil
+    end
   end
 end

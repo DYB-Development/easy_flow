@@ -60,6 +60,19 @@ module EasyFlow
       EasyFlow.data_source = nil
     end
 
+    test "reading a saved step's inputs through its pointers gives the values of the outputs the step was given" do
+      EasyFlow.data_source = Shelf.new
+      run = reading_run
+      run.record("pick", "good")
+      run.advance
+
+      record = StepRecord.find_by!(run: run, key: "lookup")
+
+      assert_equal [ "good" ], record.input_values
+    ensure
+      EasyFlow.data_source = nil
+    end
+
     test "a saved step's record holds no copy of the value of an earlier output it read" do
       EasyFlow.data_source = Shelf.new
       run = reading_run

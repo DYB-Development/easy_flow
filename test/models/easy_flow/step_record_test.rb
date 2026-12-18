@@ -14,5 +14,233 @@ module EasyFlow
 
       assert_equal({ "result" => "passed", "coverage" => 91 }, StepRecord.find(record.id).outputs)
     end
+
+    class Shelf
+      def reads
+        %w[stock]
+      end
+
+      def carry_out(_name, _values)
+        { "title" => "Boots" }
+      end
+    end
+
+    def reading_run
+      flow = Definition.create!(host: "dummy", slug: "reading-steps")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "reading-steps", "entry" => "pick",
+        "nodes" => [ { "id" => "pick", "type" => "question", "text" => "Which?", "options" => [ "good" ] },
+                     { "id" => "lookup", "type" => "read_data", "data" => "stock", "inputs" => [ { "name" => "sku", "step" => "pick", "output" => "answer" } ] } ],
+        "edges" => [ { "from" => "pick", "to" => "lookup" } ] })))
+      Run.start(flow)
+    end
+
+    test "a saved step that reads one output of an earlier step records a pointer to that step's visit and the output" do
+      EasyFlow.data_source = Shelf.new
+      run = reading_run
+      run.record("pick", "good")
+
+      run.advance
+
+      assert_equal [ { "visit" => "pick", "output" => "answer" } ], run.step_records.find_by!(key: "lookup").inputs
+    ensure
+      EasyFlow.data_source = nil
+    end
+
+    test "a saved step's record shows the step's own outputs alongside the pointers to its inputs" do
+      EasyFlow.data_source = Shelf.new
+      run = reading_run
+      run.record("pick", "good")
+      run.advance
+
+      record = StepRecord.find_by!(run: run, key: "lookup")
+
+      assert_equal({ "outputs" => { "title" => "Boots", "result" => "passed" }, "inputs" => [ { "visit" => "pick", "output" => "answer" } ] },
+        record.attributes.slice("outputs", "inputs"))
+    ensure
+      EasyFlow.data_source = nil
+    end
+
+    test "reading a saved step's inputs through its pointers gives the values of the outputs the step was given" do
+      EasyFlow.data_source = Shelf.new
+      run = reading_run
+      run.record("pick", "good")
+      run.advance
+
+      record = StepRecord.find_by!(run: run, key: "lookup")
+
+      assert_equal [ "good" ], record.input_values
+    ensure
+      EasyFlow.data_source = nil
+    end
+
+    test "reading a saved step's inputs after the earlier step ran again does not give the later visit's values" do
+      EasyFlow.data_source = Shelf.new
+      run = reading_run
+      run.record("pick", "good")
+      run.advance
+
+      run.record("pick@2", "bad")
+
+      assert_equal [ "good" ], StepRecord.find_by!(run: run, key: "lookup").input_values
+    ensure
+      EasyFlow.data_source = nil
+    end
+
+    test "a saved step's record holds no copy of the value of an earlier output it read" do
+      EasyFlow.data_source = Shelf.new
+      run = reading_run
+      run.record("pick", "good")
+
+      run.advance
+
+      assert_not_includes StepRecord.find_by!(run: run, key: "lookup").attributes.to_json, "\"good\""
+    ensure
+      EasyFlow.data_source = nil
+    end
+
+    def twice_reading_run
+      flow = Definition.create!(host: "dummy", slug: "twice-reading-steps")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "twice-reading-steps", "entry" => "pick",
+        "nodes" => [ { "id" => "pick", "type" => "question", "text" => "Which?", "options" => [ "good" ] },
+                     { "id" => "size", "type" => "question", "text" => "What size?", "options" => [ "large" ] },
+                     { "id" => "lookup", "type" => "read_data", "data" => "stock",
+                       "inputs" => [ { "name" => "sku", "step" => "pick", "output" => "answer" }, { "name" => "size", "step" => "size", "output" => "answer" } ] } ],
+        "edges" => [ { "from" => "pick", "to" => "size" }, { "from" => "size", "to" => "lookup" } ] })))
+      Run.start(flow)
+    end
+
+    test "a saved step that reads two outputs of earlier steps records a pointer to each of them" do
+      EasyFlow.data_source = Shelf.new
+      run = twice_reading_run
+      run.record("pick", "good")
+      run.record("size", "large")
+
+      run.advance
+
+      assert_equal [ { "visit" => "pick", "output" => "answer" }, { "visit" => "size", "output" => "answer" } ], run.step_records.find_by!(key: "lookup").inputs
+    ensure
+      EasyFlow.data_source = nil
+    end
+
+    def owner_reading_run
+      flow = Definition.create!(host: "dummy", slug: "owner-reading-steps")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "owner-reading-steps", "entry" => "pick",
+        "nodes" => [ { "id" => "pick", "type" => "question", "text" => "Which?", "options" => [ "good" ] },
+                     { "id" => "lookup", "type" => "read_data", "data" => "stock",
+                       "inputs" => [ { "name" => "sku", "from_run_owner" => true, "step" => "pick", "output" => "answer" } ] } ],
+        "edges" => [ { "from" => "pick", "to" => "lookup" } ] })))
+      Run.start(flow)
+    end
+
+    test "a saved step records no pointer for an input that reads the run's owner, even with an earlier step still named on it" do
+      EasyFlow.data_source = Shelf.new
+      run = owner_reading_run
+      run.record("pick", "good")
+
+      run.advance
+
+      assert_equal [], run.step_records.find_by!(key: "lookup").inputs
+    ensure
+      EasyFlow.data_source = nil
+    end
+
+    def branch_skipping_run
+      flow = Definition.create!(host: "dummy", slug: "branch-skipping-steps")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "branch-skipping-steps", "entry" => "pick",
+        "nodes" => [ { "id" => "pick", "type" => "question", "text" => "Which?", "options" => [ "good", "bad" ] },
+                     { "id" => "reason", "type" => "question", "text" => "Why?", "options" => [ "worn" ] },
+                     { "id" => "lookup", "type" => "read_data", "data" => "stock", "inputs" => [ { "name" => "sku", "step" => "reason", "output" => "answer" } ] } ],
+        "edges" => [ { "from" => "pick", "to" => "lookup", "on" => "good" }, { "from" => "pick", "to" => "reason", "on" => "bad" },
+                     { "from" => "reason", "to" => "lookup" } ] })))
+      Run.start(flow)
+    end
+
+    test "a saved step records no pointer for an input naming an earlier step that has no recorded visit" do
+      EasyFlow.data_source = Shelf.new
+      run = branch_skipping_run
+      run.record("pick", "good")
+
+      run.advance
+
+      assert_equal [], run.step_records.find_by!(key: "lookup").inputs
+    ensure
+      EasyFlow.data_source = nil
+    end
+
+    def per_item_reading_run
+      flow = Definition.create!(host: "dummy", slug: "per-item-reading-steps", persists: :each_step)
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "per-item-reading-steps", "entry" => "outline",
+        "nodes" => [ { "id" => "outline", "type" => "question", "text" => "Which?", "options" => [ "both" ] },
+                     { "id" => "variants", "type" => "for_each", "list" => "outline.variants", "holds" => [ "write", "lookup" ] },
+                     { "id" => "write", "type" => "question", "text" => "Copy?", "options" => [ "good" ] },
+                     { "id" => "lookup", "type" => "read_data", "data" => "stock", "inputs" => [ { "name" => "sku", "step" => "write", "output" => "answer" } ] } ],
+        "edges" => [ { "from" => "outline", "to" => "variants" }, { "from" => "variants", "to" => "write" }, { "from" => "write", "to" => "lookup" } ] })))
+      Run.start(flow)
+    end
+
+    test "a saved step inside a For each records a pointer to the held step's visit for the same item and pass" do
+      EasyFlow.data_source = Shelf.new
+      run = per_item_reading_run
+      run.record("outline", { "variants" => %w[short long] })
+      run.record("write@item1", "good")
+      run.advance
+      run.record("write@item2", "good")
+
+      run.advance
+
+      assert_equal [ { "visit" => "write@item2", "output" => "answer" } ], run.step_records.find_by!(key: "lookup@item2").inputs
+    ensure
+      EasyFlow.data_source = nil
+    end
+
+    test "a saved step keeps its pointers when the run rewrites its step records to discard the last step" do
+      EasyFlow.data_source = Shelf.new
+      run = per_item_reading_run
+      run.record("outline", { "variants" => %w[short long] })
+      run.record("write@item1", "good")
+      run.advance
+      run.record("write@item2", "good")
+
+      run.discard_last
+
+      assert_equal [ { "visit" => "write@item1", "output" => "answer" } ], run.step_records.find_by!(key: "lookup@item1").inputs
+    ensure
+      EasyFlow.data_source = nil
+    end
+
+    def current_item_reading_run
+      flow = Definition.create!(host: "dummy", slug: "current-item-reading-steps", persists: :each_step)
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "current-item-reading-steps", "entry" => "outline",
+        "nodes" => [ { "id" => "outline", "type" => "question", "text" => "Which?", "options" => [ "both" ] },
+                     { "id" => "variants", "type" => "for_each", "list" => "outline.variants", "holds" => [ "lookup" ] },
+                     { "id" => "lookup", "type" => "read_data", "data" => "stock", "inputs" => [ { "name" => "sku", "current_item" => true } ] } ],
+        "edges" => [ { "from" => "outline", "to" => "variants" }, { "from" => "variants", "to" => "lookup" } ] })))
+      Run.start(flow)
+    end
+
+    test "a saved step that reads the current item records a pointer to that item within the list output of the earlier step's visit" do
+      EasyFlow.data_source = Shelf.new
+      run = current_item_reading_run
+      run.record("outline", { "variants" => %w[short long] })
+
+      run.advance
+
+      assert_equal [ { "visit" => "outline", "output" => "variants", "item" => 2 } ], run.step_records.find_by!(key: "lookup@item2").inputs
+    ensure
+      EasyFlow.data_source = nil
+    end
+
+    test "reading the current item through its pointer gives the item the step was given, even after the list step runs again" do
+      EasyFlow.data_source = Shelf.new
+      run = current_item_reading_run
+      run.record("outline", { "variants" => %w[short long] })
+      run.advance
+
+      run.record("outline@2", { "variants" => %w[wide narrow] })
+
+      assert_equal [ "long" ], StepRecord.find_by!(run: run, key: "lookup@item2").input_values
+    ensure
+      EasyFlow.data_source = nil
+    end
   end
 end

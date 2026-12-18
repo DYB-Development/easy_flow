@@ -17,6 +17,23 @@ module EasyFlow
       Array(node.config["inputs"]).to_h { |input| [ input["name"], value_of(node, input, state, run) ] }
     end
 
+    def self.pointers_of(node, visit_keys, digest:)
+      Array(node&.config&.dig("inputs")).filter_map do |input|
+        next if input["from_run_owner"]
+        next item_pointer(VisitKey.parse(node.id), visit_keys, digest) if input["current_item"]
+
+        visit = latest_visit_of(input["step"], VisitKey.parse(node.id), visit_keys)
+        { "visit" => visit, "output" => input["output"] } if visit
+      end
+    end
+
+    def self.item_pointer(reader, visit_keys, digest)
+      step, output = digest.list_of_items(reader.step)
+      visit = latest_visit_of(step, reader, visit_keys)
+      { "visit" => visit, "output" => output, "item" => reader.item } if visit
+    end
+    private_class_method :item_pointer
+
     def self.value_of(node, input, state, run)
       return run&.owner_id if input["from_run_owner"]
       return run&.digest&.item_value(node.id, state) if input["current_item"]
@@ -26,15 +43,15 @@ module EasyFlow
     private_class_method :value_of
 
     def self.latest_output(node, input, state, run)
-      latest_visit = latest_visit_of(input["step"], VisitKey.parse(node.id), state)
+      latest_visit = latest_visit_of(input["step"], VisitKey.parse(node.id), state.keys)
       return if unreported?(input, state[latest_visit], run)
 
       CompletedAt.value_of(state, {}, latest_visit, input["output"])
     end
     private_class_method :latest_output
 
-    def self.latest_visit_of(step, reader, state)
-      visits = state.keys.to_h { |key| [ key, VisitKey.parse(key) ] }.select { |_key, visit| visit.step == step }
+    def self.latest_visit_of(step, reader, visit_keys)
+      visits = visit_keys.to_h { |key| [ key, VisitKey.parse(key) ] }.select { |_key, visit| visit.step == step }
       same_item = visits.select { |_key, visit| visit.item == reader.item && visit.pass == reader.pass }
       (same_item.presence || visits.reject { |_key, visit| visit.item }).max_by { |_key, visit| visit.visit }&.first
     end

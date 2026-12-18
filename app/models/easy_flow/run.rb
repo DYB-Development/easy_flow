@@ -71,6 +71,10 @@ module EasyFlow
       visit_summary.recorded.dup
     end
 
+    def state
+      visit_summary.state
+    end
+
     def run_count(step_id)
       visit_summary.run_count(step_id)
     end
@@ -128,7 +132,7 @@ module EasyFlow
     def held_until
       stopped_at = next_step or return
       node = digest.step(stopped_at.id)
-      EasyFlow.registry.fetch(stopped_at.type).held_until(node, recorded.transform_keys(&:to_s), latest_completed_at)
+      EasyFlow.registry.fetch(stopped_at.type).held_until(node, state, latest_completed_at)
     end
 
     def waiting_on

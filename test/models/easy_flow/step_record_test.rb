@@ -267,5 +267,19 @@ module EasyFlow
     ensure
       EasyFlow.registry.instance_variable_get(:@step_types).delete(:probe)
     end
+
+    test "a step whose type has no inputs setting is still given the earlier output it reads" do
+      flow = Definition.create!(host: "dummy", slug: "counting-steps")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "counting-steps", "entry" => "pick",
+        "nodes" => [ { "id" => "pick", "type" => "question", "text" => "Which?", "options" => [ "good" ] },
+                     { "id" => "tally", "type" => "count", "step" => "pick", "answer" => "good" } ],
+        "edges" => [ { "from" => "pick", "to" => "tally" } ] })))
+      run = Run.start(flow)
+      run.record("pick", "good")
+
+      run.advance
+
+      assert_equal 1, run.recorded[:tally]
+    end
   end
 end

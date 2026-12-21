@@ -134,7 +134,8 @@ module EasyFlow
     def held_step_after_last(visits)
       last = visits.last_key && VisitKey.parse(visits.last_key)
       box = last&.item && last.pass == 1 && holder_of(last.step)
-      return unless box && concurrency_of(box) == 1 && leaves_box_after?(box, last.step)
+      return unless box && concurrency_of(box) == 1
+      return held_step_in_same_item(box, last) unless leaves_box_after?(box, last.step)
       return if stops_on_failure?(box) && failed?(step(last.step), visits.routing_state, {})
 
       listed = listed_in(box, visits)
@@ -143,6 +144,14 @@ module EasyFlow
 
       first = first_held(box)
       first.with(id: VisitKey.new(step: first.id, item: last.item + 1).to_s)
+    end
+
+    def held_step_in_same_item(box, last)
+      leaving = @document.edges_from(last.step)
+      return unless leaving.size == 1 && leaving.first.on.blank? && Array(box.config["holds"]).include?(leaving.first.to)
+
+      following = @document.node(leaving.first.to)
+      following.with(id: VisitKey.new(step: following.id, item: last.item).to_s)
     end
 
     def loops_after_last?(visits)

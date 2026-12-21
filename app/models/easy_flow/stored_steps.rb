@@ -86,6 +86,10 @@ module EasyFlow
       @keys ||= @run.step_records.order(:position).pluck(:key)
     end
 
+    def keys_of(step_ids)
+      @run.step_records.where(step: step_ids).order(:position).pluck(:key, :step).map(&:first)
+    end
+
     def recorded
       @run.stored_visits.to_h { |key, visit| [ key.to_sym, visit["value"] ] }
     end

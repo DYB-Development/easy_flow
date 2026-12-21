@@ -157,7 +157,7 @@ module EasyFlow
       return state.to_h if inputs.empty?
 
       named_steps = inputs.map { |input| input["current_item"] ? @digest.list_of_items(VisitKey.parse(node.id).step)&.first : input["step"] }
-      named_keys = state.keys.select { |key| named_steps.include?(VisitKey.parse(key).step) }
+      named_keys = (state.respond_to?(:keys_of) ? state.keys_of(named_steps.compact) : state.keys).select { |key| named_steps.include?(VisitKey.parse(key).step) }
       latest_keys = VisitKey.latest_values(named_keys.index_by(&:itself))
       named_state = named_keys.reject { |key| superseded?(key, latest_keys) }.index_with { |key| state[key] }
       named_state.merge(latest_keys.transform_values { |key| state[key] })

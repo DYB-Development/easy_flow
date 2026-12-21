@@ -15,6 +15,20 @@ module EasyFlow
       assert_equal({ "result" => "passed", "coverage" => 91 }, StepRecord.find(record.id).outputs)
     end
 
+    test "recording a step with no named inputs saves an empty pointer list and loads no other visit keys" do
+      run = started_run
+      key_loads = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        key_loads << payload[:sql] if payload[:sql].match?(/SELECT\s+"easy_flow_step_records"\."key"\s+FROM/i)
+      end
+
+      run.record("a", "x")
+
+      assert_equal [ [], [] ], [ run.step_records.find_by!(key: "a").inputs, key_loads ]
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+    end
+
     class Shelf
       def reads
         %w[stock]

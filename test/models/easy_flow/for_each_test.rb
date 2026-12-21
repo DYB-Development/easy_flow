@@ -107,7 +107,21 @@ module EasyFlow
       assert_equal [ "after", "after" ], [ Run.find(run.id).next_step.id, replayed ]
     end
 
-    test "a for_each step holds steps and offers a list, a concurrency, an item-failure rule and an item limit" do
+    test "after a visit to a step after the box, the run's next step is the one that replaying the whole run gives" do
+      extended = drawing.merge("slug" => "per-item-beyond",
+                               "nodes" => drawing["nodes"].map { |node| node["type"] == "ask" ? node.merge("type" => "question") : node } + [ { "id" => "finish", "type" => "question" } ],
+                               "edges" => drawing["edges"] + [ { "from" => "after", "to" => "finish" } ])
+      flow = Definition.create!(host: "dummy", slug: "per-item-beyond", persists: :each_step)
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: extended))
+      run = Run.start(flow)
+      [ [ "outline", outlined["outline"] ], [ "write@item1", "a" ], [ "write@item2", "b" ], [ "write@item3", "c" ], [ "after", "d" ] ].each { |key, value| run.record(key, value) }
+
+      replayed = run.digest.next_step(run.recorded.transform_keys(&:to_s)).id
+
+      assert_equal [ "finish", "finish" ], [ Run.find(run.id).next_step.id, replayed ]
+    end
+
+    test "a for_each step holds steps and offers a list,a concurrency, an item-failure rule and an item limit" do
       step_type = ForEach.step_type
 
       assert_equal [ true, { list: :string, concurrency: :integer, on_item_failure: :select, item_limit: :integer } ], [ step_type.holds_steps?, step_type.settings.fields ]

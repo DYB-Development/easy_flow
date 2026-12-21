@@ -33,6 +33,11 @@ module EasyFlow
       @latest ? to_h.keys : @steps.keys
     end
 
+    def keys_of(step_ids)
+      keys = @steps.keys_of(step_ids)
+      @latest ? (keys + step_ids.select { |step_id| @steps.latest_key(step_id) }).uniq : keys
+    end
+
     def empty?
       @steps.last_key.nil?
     end

@@ -136,6 +136,25 @@ module EasyFlow
       EasyFlow.data_source = nil
     end
 
+    test "recording a step that names two inputs points each at its matching earlier visit without loading every visit key" do
+      EasyFlow.data_source = Shelf.new
+      run = twice_reading_run
+      run.record("pick", "good")
+      run.record("size", "large")
+      key_loads = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        key_loads << payload[:sql] if payload[:sql].match?(/SELECT\s+"easy_flow_step_records"\."key"\s+FROM/i)
+      end
+
+      run.advance
+
+      assert_equal [ [ { "visit" => "pick", "output" => "answer" }, { "visit" => "size", "output" => "answer" } ], [] ],
+        [ run.step_records.find_by!(key: "lookup").inputs, key_loads ]
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+      EasyFlow.data_source = nil
+    end
+
     def owner_reading_run
       flow = Definition.create!(host: "dummy", slug: "owner-reading-steps")
       flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "owner-reading-steps", "entry" => "pick",

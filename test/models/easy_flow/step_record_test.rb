@@ -179,6 +179,31 @@ module EasyFlow
       EasyFlow.data_source = nil
     end
 
+    test "recording a visit for a step that names two inputs loads the key of no visit of a step it does not name, however many the run has" do
+      EasyFlow.data_source = Shelf.new
+      run = twice_reading_run
+      run.record("pick", "good")
+      run.record("size", "large")
+      (1..100).each { |number| run.record("filler@#{number}", "x") }
+      keys_loaded = []
+      reading_again = false
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        next if reading_again
+        next unless payload[:sql].match?(/\A\s*SELECT.*"key"/im) && payload[:sql].include?("easy_flow_step_records")
+
+        reading_again = true
+        keys_loaded.concat(ActiveRecord::Base.lease_connection.select_all(payload[:sql], "Read again", payload[:binds]).rows.flatten)
+        reading_again = false
+      end
+
+      run.advance
+
+      assert_equal [], keys_loaded.grep(/\Afiller/)
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+      EasyFlow.data_source = nil
+    end
+
     def owner_reading_run
       flow = Definition.create!(host: "dummy", slug: "owner-reading-steps")
       flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "owner-reading-steps", "entry" => "pick",

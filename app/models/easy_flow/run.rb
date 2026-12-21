@@ -89,7 +89,9 @@ module EasyFlow
       visit_summary.latest_completed_at
     end
 
-    def completed_at
+    def completed_at(*steps)
+      return step_records.where(step: steps.map(&:to_s)).where.not(completed_at: nil).to_h { |record| [ record.key.to_sym, record.completed_at ] } if steps.any? && keeps_answers?
+
       stored_visits.select { |_step_id, visit| visit["completed_at"] }.to_h { |step_id, visit| [ step_id.to_sym, Time.zone.parse(visit["completed_at"]) ] }
     end
 

@@ -144,6 +144,31 @@ module EasyFlow
       assert_operator read.sum, :<=, 2
     end
 
+    test "recording a visit on a for_each box run takes the same number of database queries with 10 recorded visits as with 100" do
+      counts = [ 10, 100 ].map do |visits|
+        slug = "per-item-queries-#{visits}"
+        flow = Definition.create!(host: "dummy", slug: slug, persists: :each_step)
+        flow.publish_version(flow.definition_versions.create!(number: 1, definition: drawing.merge("slug" => slug, "nodes" => drawing["nodes"].map { |node| node["type"] == "ask" ? node.merge("type" => "question") : node })))
+        run = Run.start(flow)
+        done = { "value" => "copy", "completed_at" => Time.current.utc.iso8601 }
+        run.store_visits({ "outline" => { "value" => { "variants" => (1..visits).map { |number| "v#{number}" } }, "completed_at" => Time.current.utc.iso8601 } }
+                           .merge((1..(visits - 2)).to_h { |item| [ "write@item#{item}", done ] }))
+        run = Run.find(run.id)
+        queries = 0
+        subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+          queries += 1 unless payload[:name] == "SCHEMA"
+        end
+        begin
+          run.record("write@item#{visits - 1}", "copy")
+        ensure
+          ActiveSupport::Notifications.unsubscribe(subscriber)
+        end
+        queries
+      end
+
+      assert_equal counts.first, counts.last
+    end
+
     test "after the last held step's visit for the last item, the run's next step is the step after the box, as replaying the whole run gives" do
       run = stored_run
       run.record("write@item1", "a")

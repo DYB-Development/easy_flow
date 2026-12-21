@@ -189,7 +189,15 @@ module EasyFlow
       node = digest.step(key)&.with(id: key)
       return [] if Array(node&.config&.dig("inputs")).empty?
 
-      Inputs.pointers_of(node, step_records.order(:position).pluck(:key), digest: digest)
+      Inputs.pointers_of(node, visit_keys_read_by(node), digest: digest)
+    end
+
+    def visit_keys_read_by(node)
+      reader = VisitKey.parse(node.id)
+      steps = Array(node.config["inputs"]).map do |input|
+        input["current_item"] ? digest.list_of_items(reader.step)&.first : input["step"]
+      end
+      step_records.where(step: steps.compact.uniq).order(:position).pluck(:key, :step).map(&:first)
     end
 
     def visit_at(key)

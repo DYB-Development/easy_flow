@@ -470,6 +470,13 @@ module EasyFlow
       assert_equal({ a: Time.zone.local(2026, 10, 12, 9, 30) }, response.reload.completed_at)
     end
 
+    test "reading the completion time of one step returns that step's time keyed by the step" do
+      response = timed_run
+      travel_to(Time.zone.local(2026, 10, 12, 9, 30)) { response.record("a", "x") }
+
+      assert_equal({ a: Time.zone.local(2026, 10, 12, 9, 30) }, response.reload.completed_at("a"))
+    end
+
     test "saves a separate time for each later visit to the same step" do
       response = timed_run
       travel_to(Time.zone.local(2026, 10, 12, 9, 30)) { response.record("a", "x") }

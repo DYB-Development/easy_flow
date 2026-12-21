@@ -131,6 +131,18 @@ module EasyFlow
       following.with(id: key) if pending?(following, key, state)
     end
 
+    def held_step_after_last(visits)
+      last = visits.last_key && VisitKey.parse(visits.last_key)
+      box = last&.item && last.pass == 1 && holder_of(last.step)
+      return unless box && concurrency_of(box) == 1 && leaves_box_after?(box, last.step)
+
+      listed = listed_in(box, visits)
+      return unless listed.is_a?(Array) && last.item < listed.size && listed.size <= item_limit_of(box)
+
+      first = first_held(box)
+      first.with(id: VisitKey.new(step: first.id, item: last.item + 1).to_s)
+    end
+
     def loops_after_last?(visits)
       counted_loop_after_last(visits, ->(id) { visits.run_count(id).positive? }).present?
     end
@@ -189,6 +201,19 @@ module EasyFlow
     end
 
     private
+
+    def leaves_box_after?(box, id)
+      held = Array(box.config["holds"])
+      leaving = @document.edges_from(id)
+      !step_type(step(id))&.routes? && leaving.any? && leaving.none? { |edge| held.include?(edge.to) }
+    end
+
+    def listed_in(box, visits)
+      step_id, output = step_type(box).list_named_by(box).split(".", 2)
+      key = visits.latest_key(step_id)
+      listed = key && visits.value_at(key)
+      listed.is_a?(Hash) && output ? listed[output] : listed
+    end
 
     def end_after_last(visits)
       state = visits.state

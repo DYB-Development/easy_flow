@@ -197,7 +197,11 @@ module EasyFlow
       steps = Array(node.config["inputs"]).map do |input|
         input["current_item"] ? digest.list_of_items(reader.step)&.first : input["step"]
       end
-      step_records.where(step: steps.compact.uniq).order(:position).pluck(:key, :step).map(&:first)
+      steps = steps.compact.uniq
+      latest = steps.to_h { |step| [ step, visit_summary.latest_key(step) ] }
+      return latest.values.compact if keeps_answers? && reader.item.nil? && reader.pass == 1 && latest.values.all? { |key| key.nil? || VisitKey.parse(key).pass == 1 }
+
+      step_records.where(step: steps).order(:position).pluck(:key, :step).map(&:first)
     end
 
     def visit_at(key)

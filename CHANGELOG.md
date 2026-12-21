@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.63.2] - 2026-12-21
+
+### Added
+
+- `run.completed_at(*step_ids)` returns the completion times of the named steps alone, loading only those steps' visits. `run.completed_at` with no argument returns every time as before.
+
+### Changed
+
+- Recording a step visit costs the same however many visits the run has. A step that names no inputs looks up no earlier visits, and a step that names inputs reads only the visits of the steps it names.
+- A run of a flow with a For each box finds its next step without replaying the run from its first step.
+- The develop expert teaches `run.completed_at` with named steps.
+
 ## [0.63.1] - 2026-12-18
 
 ### Changed

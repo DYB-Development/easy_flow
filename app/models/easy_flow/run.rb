@@ -186,7 +186,10 @@ module EasyFlow
     end
 
     def input_pointers(key)
-      Inputs.pointers_of(digest.step(key)&.with(id: key), step_records.order(:position).pluck(:key), digest: digest)
+      node = digest.step(key)&.with(id: key)
+      return [] if Array(node&.config&.dig("inputs")).empty?
+
+      Inputs.pointers_of(node, step_records.order(:position).pluck(:key), digest: digest)
     end
 
     def visit_at(key)

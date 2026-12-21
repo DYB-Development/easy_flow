@@ -135,6 +135,7 @@ module EasyFlow
       last = visits.last_key && VisitKey.parse(visits.last_key)
       box = last&.item && last.pass == 1 && holder_of(last.step)
       return unless box && concurrency_of(box) == 1 && leaves_box_after?(box, last.step)
+      return if stops_on_failure?(box) && failed?(step(last.step), visits.routing_state, {})
 
       listed = listed_in(box, visits)
       return unless listed.is_a?(Array) && last.item < listed.size && listed.size <= item_limit_of(box)
@@ -205,7 +206,7 @@ module EasyFlow
     def leaves_box_after?(box, id)
       held = Array(box.config["holds"])
       leaving = @document.edges_from(id)
-      !step_type(step(id))&.routes? && leaving.any? && leaving.none? { |edge| held.include?(edge.to) }
+      leaving.any? && leaving.none? { |edge| held.include?(edge.to) }
     end
 
     def listed_in(box, visits)

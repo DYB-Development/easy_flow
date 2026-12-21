@@ -149,6 +149,16 @@ module EasyFlow
       assert_equal 2, rows
     end
 
+    test "reading the completion times of 2 named steps leaves out a named step with no completion time" do
+      run = Run.start(five_step_flow)
+      run.store_visits("v1" => { "value" => "x", "completed_at" => "2026-12-01T09:30:00Z" }, "v2" => { "value" => "y" })
+      run = Run.find(run.id)
+
+      times = run.completed_at("v1", "v2")
+
+      assert_equal %i[v1], times.keys
+    end
+
     def values_read_from_step_records_during
       values = []
       reading_again = false

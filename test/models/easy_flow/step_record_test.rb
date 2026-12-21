@@ -15,6 +15,20 @@ module EasyFlow
       assert_equal({ "result" => "passed", "coverage" => 91 }, StepRecord.find(record.id).outputs)
     end
 
+    test "recording a step with no named inputs saves an empty pointer list and loads no other visit keys" do
+      run = started_run
+      key_loads = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        key_loads << payload[:sql] if payload[:sql].match?(/SELECT\s+"easy_flow_step_records"\."key"\s+FROM/i)
+      end
+
+      run.record("a", "x")
+
+      assert_equal [ [], [] ], [ run.step_records.find_by!(key: "a").inputs, key_loads ]
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+    end
+
     class Shelf
       def reads
         %w[stock]
@@ -118,6 +132,117 @@ module EasyFlow
       run.advance
 
       assert_equal [ { "visit" => "pick", "output" => "answer" }, { "visit" => "size", "output" => "answer" } ], run.step_records.find_by!(key: "lookup").inputs
+    ensure
+      EasyFlow.data_source = nil
+    end
+
+    test "recording a step that names two inputs points each at its matching earlier visit without loading every visit key" do
+      EasyFlow.data_source = Shelf.new
+      run = twice_reading_run
+      run.record("pick", "good")
+      run.record("size", "large")
+      key_loads = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        key_loads << payload[:sql] if payload[:sql].match?(/SELECT\s+"easy_flow_step_records"\."key"\s+FROM/i)
+      end
+
+      run.advance
+
+      assert_equal [ [ { "visit" => "pick", "output" => "answer" }, { "visit" => "size", "output" => "answer" } ], [] ],
+        [ run.step_records.find_by!(key: "lookup").inputs, key_loads ]
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+      EasyFlow.data_source = nil
+    end
+
+    def queries_recording_lookup_after(visits)
+      Definition.where(slug: "twice-reading-steps").update_all(slug: "twice-reading-steps-earlier-#{SecureRandom.hex(4)}")
+      run = twice_reading_run
+      run.record("pick", "good")
+      (2..(visits - 1)).each { |number| run.record("pick@#{number}", "good") }
+      run.record("size", "large")
+      queries = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        queries << payload[:sql] unless %w[SCHEMA TRANSACTION].include?(payload[:name]) || payload[:cached] || payload[:sql].match?(/\A\s*(BEGIN|COMMIT|SAVEPOINT|RELEASE)/i)
+      end
+      run.advance
+      queries.size
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+    end
+
+    test "recording a visit for a step that names two inputs takes the same number of database queries on a run with 10 visits as on a run with 100" do
+      EasyFlow.data_source = Shelf.new
+
+      assert_equal queries_recording_lookup_after(10), queries_recording_lookup_after(100)
+    ensure
+      EasyFlow.data_source = nil
+    end
+
+    test "recording a visit for a step that names two inputs loads the key of no visit of a step it does not name, however many the run has" do
+      EasyFlow.data_source = Shelf.new
+      run = twice_reading_run
+      run.record("pick", "good")
+      run.record("size", "large")
+      (1..100).each { |number| run.record("filler@#{number}", "x") }
+      keys_loaded = []
+      reading_again = false
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        next if reading_again
+        next unless payload[:sql].match?(/\A\s*SELECT.*"key"/im) && payload[:sql].include?("easy_flow_step_records")
+
+        reading_again = true
+        keys_loaded.concat(ActiveRecord::Base.lease_connection.select_all(payload[:sql], "Read again", payload[:binds]).rows.flatten)
+        reading_again = false
+      end
+
+      run.advance
+
+      assert_equal [], keys_loaded.grep(/\Afiller/)
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+      EasyFlow.data_source = nil
+    end
+
+    test "an input read from a step visited once points at that step's only visit" do
+      EasyFlow.data_source = Shelf.new
+      run = reading_run
+      run.record("pick", "good")
+
+      run.advance
+
+      assert_equal [ "pick" ], run.step_records.find_by!(key: "lookup").inputs.map { |pointer| pointer["visit"] }
+    ensure
+      EasyFlow.data_source = nil
+    end
+
+    test "an input read from a step visited more than once points at that step's latest visit" do
+      EasyFlow.data_source = Shelf.new
+      run = reading_run
+      run.record("pick", "good")
+      run.record("pick@2", "good")
+      run.record("pick@10", "good")
+      run.record("pick@3", "good")
+
+      run.advance
+
+      assert_equal [ "pick@10" ], run.step_records.find_by!(key: "lookup").inputs.map { |pointer| pointer["visit"] }
+    ensure
+      EasyFlow.data_source = nil
+    end
+
+    test "an input read from a step never points at a visit of a different step whose name starts the same way" do
+      EasyFlow.data_source = Shelf.new
+      run = reading_run
+      run.record("pick", "good")
+      run.record("pick@2", "good")
+      run.record("pickle@9", "x")
+      run.record("pick_up@12", "x")
+      run.record("pick2", "x")
+
+      run.advance
+
+      assert_equal [ "pick@2" ], run.step_records.find_by!(key: "lookup").inputs.map { |pointer| pointer["visit"] }
     ensure
       EasyFlow.data_source = nil
     end

@@ -209,6 +209,7 @@ module EasyFlow
 
     def forget_visits
       @stored_visits = nil
+      @replayed_visits = nil
       @visit_summary = nil
     end
 
@@ -221,7 +222,7 @@ module EasyFlow
       return unless keeps_answers?
 
       following = worked_out_next_step
-      ready = digest.repeats_held_steps? ? worked_out_ready_steps(recorded) : [ following ].compact
+      ready = digest.repeats_held_steps? ? worked_out_ready_steps(replayed_state) : [ following ].compact
       update_columns(next_step_key: following&.id, ready_step_keys: ready.map(&:id), **(following ? WAITING : ending))
     end
 
@@ -230,14 +231,14 @@ module EasyFlow
     end
 
     def worked_out_next_step(state = nil)
-      return replayed_next_step(state || recorded) unless (state.nil? || state == visit_summary.recorded) && !recorded_ahead?
+      return replayed_next_step(state || replayed_state) unless (state.nil? || state == visit_summary.recorded) && !recorded_ahead?
       return if digest.loops_after_last?(visit_summary)
 
-      digest.step_after_last(visit_summary) || (replayed_next_step(state || recorded) unless digest.ends_after_last?(visit_summary))
+      digest.step_after_last(visit_summary) || (replayed_next_step(state || replayed_state) unless digest.ends_after_last?(visit_summary))
     end
 
     def worked_out_ready_steps(state)
-      return digest.ready_steps(state.transform_keys(&:to_s), completed_at.transform_keys(&:to_s)) if digest.repeats_held_steps?
+      return digest.ready_steps(state.transform_keys(&:to_s), replayed_times.transform_keys(&:to_s)) if digest.repeats_held_steps?
 
       [ worked_out_next_step(state) ].compact
     end
@@ -251,7 +252,7 @@ module EasyFlow
     def worked_out_stopped_on_loop
       return if waiting_after_last || (fast_visits && digest.reaches_its_end_after_last?(fast_visits))
 
-      digest.stopped_on_loop(recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s), fast_visits)
+      digest.stopped_on_loop(replayed_state.transform_keys(&:to_s), replayed_times.transform_keys(&:to_s), fast_visits)
     end
 
     def worked_out_output
@@ -265,7 +266,7 @@ module EasyFlow
     def path_unless_ended_after_last
       return [ {}, {} ] if fast_visits && digest.ends_after_last?(fast_visits)
 
-      [ recorded.transform_keys(&:to_s), completed_at.transform_keys(&:to_s) ]
+      [ replayed_state.transform_keys(&:to_s), replayed_times.transform_keys(&:to_s) ]
     end
 
     def visit_summary
@@ -294,8 +295,20 @@ module EasyFlow
       fast_visits && digest.step_after_last(fast_visits)
     end
 
+    def replayed_visits
+      @replayed_visits ||= step_records.where(step: digest.steps.map(&:id)).order(:position).pluck(*VISIT_COLUMNS).to_h { |key, *columns| [ key, visit_of(*columns) ] }
+    end
+
+    def replayed_state
+      replayed_visits.to_h { |key, visit| [ key.to_sym, visit["value"] ] }
+    end
+
+    def replayed_times
+      replayed_visits.select { |_key, visit| visit["completed_at"] }.to_h { |key, visit| [ key.to_sym, Time.zone.parse(visit["completed_at"]) ] }
+    end
+
     def replayed_next_step(state)
-      digest.next_step(state.transform_keys(&:to_s), completed_at.transform_keys(&:to_s))
+      digest.next_step(state.transform_keys(&:to_s), replayed_times.transform_keys(&:to_s))
     end
 
 

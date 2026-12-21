@@ -231,6 +231,22 @@ module EasyFlow
       EasyFlow.data_source = nil
     end
 
+    test "an input read from a step never points at a visit of a different step whose name starts the same way" do
+      EasyFlow.data_source = Shelf.new
+      run = reading_run
+      run.record("pick", "good")
+      run.record("pick@2", "good")
+      run.record("pickle@9", "x")
+      run.record("pick_up@12", "x")
+      run.record("pick2", "x")
+
+      run.advance
+
+      assert_equal [ "pick@2" ], run.step_records.find_by!(key: "lookup").inputs.map { |pointer| pointer["visit"] }
+    ensure
+      EasyFlow.data_source = nil
+    end
+
     def owner_reading_run
       flow = Definition.create!(host: "dummy", slug: "owner-reading-steps")
       flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "owner-reading-steps", "entry" => "pick",

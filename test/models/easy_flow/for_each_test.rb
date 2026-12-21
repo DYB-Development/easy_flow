@@ -96,6 +96,33 @@ module EasyFlow
       assert_equal [ "write@item3", "write@item3", true ], [ run.reload.next_step.id, replayed, rows <= 2 ]
     end
 
+    test "after a routing held step's visit in a run with 100 recorded visits, the run's next step is the held step of the following item, as replaying the whole run gives, with no other visit's outputs read but the list's" do
+      EasyFlow.step(:box_reported) { awaits_input; route { |node, state| state[node.id].is_a?(Hash) ? state[node.id]["result"] : nil } }
+      routed = drawing.merge("slug" => "per-item-routed",
+                             "nodes" => drawing["nodes"].map { |node| node["type"] == "ask" ? node.merge("type" => node["id"] == "write" ? "box_reported" : "question") : node },
+                             "edges" => drawing["edges"].map { |edge| edge["from"] == "write" ? edge.merge("on" => "passed") : edge })
+      flow = Definition.create!(host: "dummy", slug: "per-item-routed", persists: :each_step)
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: routed))
+      run = Run.start(flow)
+      done = { "value" => { "result" => "passed" }, "completed_at" => Time.current.utc.iso8601 }
+      run.store_visits({ "outline" => { "value" => { "variants" => (1..100).map { |number| "v#{number}" } }, "completed_at" => Time.current.utc.iso8601 } }
+                         .merge((1..98).to_h { |item| [ "write@item#{item}", done ] }))
+      run = Run.find(run.id)
+      rows = 0
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        rows += payload[:row_count].to_i if payload[:sql].match?(/\A\s*SELECT/i) && payload[:sql].include?("easy_flow_step_records")
+      end
+      begin
+        run.record("write@item99", { "result" => "passed" })
+      ensure
+        ActiveSupport::Notifications.unsubscribe(subscriber)
+      end
+
+      replayed = run.digest.next_step(run.recorded.transform_keys(&:to_s)).id
+
+      assert_equal [ "write@item100", "write@item100", true ], [ run.reload.next_step.id, replayed, rows <= 2 ]
+    end
+
     test "after the last held step's visit for the last item, the run's next step is the step after the box, as replaying the whole run gives" do
       run = stored_run
       run.record("write@item1", "a")

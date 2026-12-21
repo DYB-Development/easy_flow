@@ -136,6 +136,19 @@ module EasyFlow
       assert_equal 1, rows
     end
 
+    test "reading the completion times of 2 named steps on a run with 100 recorded visits loads no visit of any other step" do
+      visits = (1..100).to_h { |number| [ "v#{number}", { "value" => "x", "completed_at" => "2026-12-01T09:30:00Z" } ] }
+      run = Run.start(five_step_flow)
+      run.store_visits(visits)
+      run = Run.find(run.id)
+      times = nil
+
+      rows = step_record_rows_read_during { times = run.completed_at("v7", "v42") }
+
+      assert_equal %i[v42 v7], times.keys.sort
+      assert_equal 2, rows
+    end
+
     def values_read_from_step_records_during
       values = []
       reading_again = false

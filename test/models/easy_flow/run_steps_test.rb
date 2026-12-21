@@ -169,6 +169,25 @@ module EasyFlow
       EasyFlow.registry.instance_variable_get(:@step_types).delete(:probe)
     end
 
+    test "recording a step that reads a step visited 3 times points at its 3rd visit without looking up its 2nd" do
+      EasyFlow.step(:probe) { process { |_node, _state| "done" } }
+      flow = Definition.create!(host: "dummy", slug: "pointer-to-latest-visit")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "pointer-to-latest-visit", "entry" => "pick",
+        "nodes" => [ { "id" => "pick", "type" => "question", "text" => "Which?", "options" => [ "x" ] },
+                     { "id" => "work", "type" => "probe", "inputs" => [ { "name" => "sku", "step" => "pick", "output" => "answer" } ] } ],
+        "edges" => [ { "from" => "pick", "to" => "work" } ] })))
+      run = Run.start(flow)
+      %w[pick pick@2 pick@3].each { |key| run.record(key, { "answer" => key }) }
+      run = Run.find(run.id)
+
+      read = values_read_from_step_records_during { run.record("work", "done") }
+
+      assert_equal [ { "visit" => "pick@3", "output" => "answer" } ], run.step_records.find_by!(key: "work").inputs
+      assert_not_includes read, "pick@2"
+    ensure
+      EasyFlow.registry.instance_variable_get(:@step_types).delete(:probe)
+    end
+
     test "a run ending on a step that names 2 of its 5 earlier steps reads no unnamed step's record from storage" do
       EasyFlow.step(:probe) { process { |_node, _state| "done" } }
       earlier = STEPS.first(5)

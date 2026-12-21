@@ -155,6 +155,30 @@ module EasyFlow
       EasyFlow.data_source = nil
     end
 
+    def queries_recording_lookup_after(visits)
+      Definition.where(slug: "twice-reading-steps").update_all(slug: "twice-reading-steps-earlier-#{SecureRandom.hex(4)}")
+      run = twice_reading_run
+      run.record("pick", "good")
+      (2..(visits - 1)).each { |number| run.record("pick@#{number}", "good") }
+      run.record("size", "large")
+      queries = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        queries << payload[:sql] unless %w[SCHEMA TRANSACTION].include?(payload[:name]) || payload[:cached] || payload[:sql].match?(/\A\s*(BEGIN|COMMIT|SAVEPOINT|RELEASE)/i)
+      end
+      run.advance
+      queries.size
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+    end
+
+    test "recording a visit for a step that names two inputs takes the same number of database queries on a run with 10 visits as on a run with 100" do
+      EasyFlow.data_source = Shelf.new
+
+      assert_equal queries_recording_lookup_after(10), queries_recording_lookup_after(100)
+    ensure
+      EasyFlow.data_source = nil
+    end
+
     def owner_reading_run
       flow = Definition.create!(host: "dummy", slug: "owner-reading-steps")
       flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "owner-reading-steps", "entry" => "pick",

@@ -240,7 +240,7 @@ module EasyFlow
     def held_step_after_last
       return @held_step_after_last if defined?(@held_step_after_last)
 
-      @held_step_after_last = (digest.held_step_after_last(visit_summary) if digest.repeats_held_steps? && !recorded_ahead?)
+      @held_step_after_last = (digest.held_step_after_last(visit_summary) if digest.repeats_held_steps?)
     end
 
     def worked_out_next_step(state = nil)

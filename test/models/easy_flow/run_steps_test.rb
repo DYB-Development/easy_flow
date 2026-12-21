@@ -159,6 +159,17 @@ module EasyFlow
       assert_equal %i[v1], times.keys
     end
 
+    test "reading every completion time of a run returns each visit's time under its visit's key" do
+      run = Run.start(five_step_flow)
+      run.store_visits("v1" => { "value" => "x", "completed_at" => "2026-12-01T09:30:00Z" },
+        "v1@2" => { "value" => "x", "completed_at" => "2026-12-01T09:45:00Z" },
+        "v2" => { "value" => "y" })
+
+      times = Run.find(run.id).completed_at
+
+      assert_equal({ v1: Time.zone.parse("2026-12-01T09:30:00Z"), "v1@2": Time.zone.parse("2026-12-01T09:45:00Z") }, times)
+    end
+
     def values_read_from_step_records_during
       values = []
       reading_again = false

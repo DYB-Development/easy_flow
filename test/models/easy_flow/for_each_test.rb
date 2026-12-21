@@ -55,6 +55,22 @@ module EasyFlow
       Run.start(flow).tap { |run| run.record("outline", outlined["outline"]) }
     end
 
+    test "after a visit to a held step followed by another held step in the same item, the run's next step is that held step, as replaying the whole run gives" do
+      two_held = drawing.merge("slug" => "per-item-two",
+                               "nodes" => drawing["nodes"].map { |node| node["type"] == "ask" ? node.merge("type" => "question") : node }
+                                                          .map { |node| node["id"] == "variants" ? node.merge("holds" => %w[write check]) : node } + [ { "id" => "check", "type" => "question" } ],
+                               "edges" => drawing["edges"].map { |edge| edge["from"] == "write" && edge["to"] == "after" ? edge.merge("to" => "check") : edge } + [ { "from" => "check", "to" => "after" } ])
+      flow = Definition.create!(host: "dummy", slug: "per-item-two", persists: :each_step)
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: two_held))
+      run = Run.start(flow)
+      run.record("outline", outlined["outline"])
+      run.record("write@item1", "short-copy")
+
+      replayed = run.digest.next_step(run.recorded.transform_keys(&:to_s)).id
+
+      assert_equal [ "check@item1", "check@item1" ], [ run.reload.next_step.id, replayed ]
+    end
+
     test "a for_each step holds steps and offers a list, a concurrency, an item-failure rule and an item limit" do
       step_type = ForEach.step_type
 

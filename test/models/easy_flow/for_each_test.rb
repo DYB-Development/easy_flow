@@ -169,6 +169,35 @@ module EasyFlow
       assert_equal counts.first, counts.last
     end
 
+    test "recording a visit inside a for_each box that holds two steps reads the same number of visit outputs with 10 recorded visits as with 100" do
+      rows = [ 10, 100 ].map do |visits|
+        slug = "per-item-rows-#{visits}"
+        two_held = drawing.merge("slug" => slug,
+                                 "nodes" => drawing["nodes"].map { |node| node["type"] == "ask" ? node.merge("type" => "question") : node }
+                                                            .map { |node| node["id"] == "variants" ? node.merge("holds" => %w[write check]) : node } + [ { "id" => "check", "type" => "question" } ],
+                                 "edges" => drawing["edges"].map { |edge| edge["from"] == "write" && edge["to"] == "after" ? edge.merge("to" => "check") : edge } + [ { "from" => "check", "to" => "after" } ])
+        flow = Definition.create!(host: "dummy", slug: slug, persists: :each_step)
+        flow.publish_version(flow.definition_versions.create!(number: 1, definition: two_held))
+        run = Run.start(flow)
+        done = { "value" => "copy", "completed_at" => Time.current.utc.iso8601 }
+        run.store_visits({ "outline" => { "value" => { "variants" => (1..visits).map { |number| "v#{number}" } }, "completed_at" => Time.current.utc.iso8601 } }
+                           .merge((1..(visits - 2)).to_h { |item| [ "write@item#{item}", done ] }))
+        run = Run.find(run.id)
+        read = 0
+        subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+          read += payload[:row_count].to_i if payload[:sql].match?(/\A\s*SELECT/i) && payload[:sql].include?("easy_flow_step_records")
+        end
+        begin
+          run.record("write@item#{visits - 1}", "copy")
+        ensure
+          ActiveSupport::Notifications.unsubscribe(subscriber)
+        end
+        read
+      end
+
+      assert_equal rows.first, rows.last
+    end
+
     test "after the last held step's visit for the last item, the run's next step is the step after the box, as replaying the whole run gives" do
       run = stored_run
       run.record("write@item1", "a")

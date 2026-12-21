@@ -303,7 +303,12 @@ module EasyFlow
         key = visit_key(cursor.id, visits[cursor.id])
         items = repeats?(cursor) ? walk_items(cursor, visits[cursor.id], state, times, Path.new(recorded, latest, latest_times)) : ItemsWalk.new([], nil, nil)
         return [ recorded, items.ready.first, nil, items.ready ] if items.ready.any? && !state.key?(key)
-        return [ recorded, cursor.with(id: key), nil, [ cursor.with(id: key) ] ] if pending?(cursor, key, state)
+        if pending?(cursor, key, state)
+          return [ recorded, cursor.with(id: key), nil, [ cursor.with(id: key) ] ] unless repeats?(cursor) && items.problem.nil? && items.stopped_at.nil?
+
+          beyond = walk(state.merge(key => true), times)
+          return [ recorded, beyond[1], beyond[2], [ cursor.with(id: key) ] ]
+        end
 
         if state.key?(key)
           recorded << key

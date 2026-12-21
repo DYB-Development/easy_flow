@@ -96,6 +96,17 @@ module EasyFlow
       assert_equal [ "write@item3", "write@item3", true ], [ run.reload.next_step.id, replayed, rows <= 2 ]
     end
 
+    test "after the last held step's visit for the last item, the run's next step is the step after the box, as replaying the whole run gives" do
+      run = stored_run
+      run.record("write@item1", "a")
+      run.record("write@item2", "b")
+      run.record("write@item3", "c")
+
+      replayed = run.digest.next_step(run.recorded.transform_keys(&:to_s)).id
+
+      assert_equal [ "after", "after" ], [ Run.find(run.id).next_step.id, replayed ]
+    end
+
     test "a for_each step holds steps and offers a list, a concurrency, an item-failure rule and an item limit" do
       step_type = ForEach.step_type
 

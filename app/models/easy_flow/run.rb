@@ -217,6 +217,7 @@ module EasyFlow
       @stored_visits = nil
       @replayed_visits = nil
       @visit_summary = nil
+      remove_instance_variable(:@held_step_after_last) if defined?(@held_step_after_last)
     end
 
     def visit_of(outputs, completed_at, visit_run_count, ahead)
@@ -227,13 +228,19 @@ module EasyFlow
     def keep_answers
       return unless keeps_answers?
 
-      following = worked_out_next_step
-      ready = digest.repeats_held_steps? ? worked_out_ready_steps(replayed_state) : [ following ].compact
+      following = held_step_after_last || worked_out_next_step
+      ready = digest.repeats_held_steps? && !held_step_after_last ? worked_out_ready_steps(replayed_state) : [ following ].compact
       update_columns(next_step_key: following&.id, ready_step_keys: ready.map(&:id), **(following ? WAITING : ending))
     end
 
     def ending
       { ended_at_end: worked_out_ended_at_end?, loop_stopped_at: worked_out_stopped_on_loop, ending_output: worked_out_output, ending_mark: worked_out_end_mark }
+    end
+
+    def held_step_after_last
+      return @held_step_after_last if defined?(@held_step_after_last)
+
+      @held_step_after_last = (digest.held_step_after_last(visit_summary) if digest.repeats_held_steps?)
     end
 
     def worked_out_next_step(state = nil)

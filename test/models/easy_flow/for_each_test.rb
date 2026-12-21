@@ -55,7 +55,175 @@ module EasyFlow
       Run.start(flow).tap { |run| run.record("outline", outlined["outline"]) }
     end
 
-    test "a for_each step holds steps and offers a list, a concurrency, an item-failure rule and an item limit" do
+    test "after a visit to a held step followed by another held step in the same item, the run's next step is that held step, as replaying the whole run gives" do
+      two_held = drawing.merge("slug" => "per-item-two",
+                               "nodes" => drawing["nodes"].map { |node| node["type"] == "ask" ? node.merge("type" => "question") : node }
+                                                          .map { |node| node["id"] == "variants" ? node.merge("holds" => %w[write check]) : node } + [ { "id" => "check", "type" => "question" } ],
+                               "edges" => drawing["edges"].map { |edge| edge["from"] == "write" && edge["to"] == "after" ? edge.merge("to" => "check") : edge } + [ { "from" => "check", "to" => "after" } ])
+      flow = Definition.create!(host: "dummy", slug: "per-item-two", persists: :each_step)
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: two_held))
+      run = Run.start(flow)
+      run.record("outline", outlined["outline"])
+      run.record("write@item1", "short-copy")
+
+      replayed = run.digest.next_step(run.recorded.transform_keys(&:to_s)).id
+
+      assert_equal [ "check@item1", "check@item1" ], [ run.reload.next_step.id, replayed ]
+    end
+
+    test "after the last held step's visit for an item that has more items after it, the run's next step is the first held step for the following item, as replaying the whole run gives, with no earlier visit's outputs read but the list's" do
+      two_held = drawing.merge("slug" => "per-item-last",
+                               "nodes" => drawing["nodes"].map { |node| node["type"] == "ask" ? node.merge("type" => "question") : node }
+                                                          .map { |node| node["id"] == "variants" ? node.merge("holds" => %w[write check]) : node } + [ { "id" => "check", "type" => "question" } ],
+                               "edges" => drawing["edges"].map { |edge| edge["from"] == "write" && edge["to"] == "after" ? edge.merge("to" => "check") : edge } + [ { "from" => "check", "to" => "after" } ])
+      flow = Definition.create!(host: "dummy", slug: "per-item-last", persists: :each_step)
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: two_held))
+      run = Run.start(flow)
+      [ [ "outline", outlined["outline"] ], [ "write@item1", "a" ], [ "check@item1", "b" ], [ "write@item2", "c" ] ].each { |key, value| run.record(key, value) }
+      run = Run.find(run.id)
+      rows = 0
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        rows += payload[:row_count].to_i if payload[:sql].match?(/\A\s*SELECT/i) && payload[:sql].include?("easy_flow_step_records")
+      end
+      begin
+        run.record("check@item2", "d")
+      ensure
+        ActiveSupport::Notifications.unsubscribe(subscriber)
+      end
+
+      replayed = run.digest.next_step(run.recorded.transform_keys(&:to_s)).id
+
+      assert_equal [ "write@item3", "write@item3", true ], [ run.reload.next_step.id, replayed, rows <= 2 ]
+    end
+
+    test "after a routing held step's visit in a run with 100 recorded visits, the run's next step is the held step of the following item, as replaying the whole run gives, with no other visit's outputs read but the list's" do
+      EasyFlow.step(:box_reported) { awaits_input; route { |node, state| state[node.id].is_a?(Hash) ? state[node.id]["result"] : nil } }
+      routed = drawing.merge("slug" => "per-item-routed",
+                             "nodes" => drawing["nodes"].map { |node| node["type"] == "ask" ? node.merge("type" => node["id"] == "write" ? "box_reported" : "question") : node },
+                             "edges" => drawing["edges"].map { |edge| edge["from"] == "write" ? edge.merge("on" => "passed") : edge })
+      flow = Definition.create!(host: "dummy", slug: "per-item-routed", persists: :each_step)
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: routed))
+      run = Run.start(flow)
+      done = { "value" => { "result" => "passed" }, "completed_at" => Time.current.utc.iso8601 }
+      run.store_visits({ "outline" => { "value" => { "variants" => (1..100).map { |number| "v#{number}" } }, "completed_at" => Time.current.utc.iso8601 } }
+                         .merge((1..98).to_h { |item| [ "write@item#{item}", done ] }))
+      run = Run.find(run.id)
+      rows = 0
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        rows += payload[:row_count].to_i if payload[:sql].match?(/\A\s*SELECT/i) && payload[:sql].include?("easy_flow_step_records")
+      end
+      begin
+        run.record("write@item99", { "result" => "passed" })
+      ensure
+        ActiveSupport::Notifications.unsubscribe(subscriber)
+      end
+
+      replayed = run.digest.next_step(run.recorded.transform_keys(&:to_s)).id
+
+      assert_equal [ "write@item100", "write@item100", true ], [ run.reload.next_step.id, replayed, rows <= 2 ]
+    end
+
+    test "after a visit inside the box in a run with 100 recorded visits, no earlier visit's outputs are read but the list's" do
+      flow = Definition.create!(host: "dummy", slug: "per-item-unread", persists: :each_step)
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: drawing.merge("slug" => "per-item-unread", "nodes" => drawing["nodes"].map { |node| node["type"] == "ask" ? node.merge("type" => "question") : node })))
+      run = Run.start(flow)
+      done = { "value" => "copy", "completed_at" => Time.current.utc.iso8601 }
+      run.store_visits({ "outline" => { "value" => { "variants" => (1..100).map { |number| "v#{number}" } }, "completed_at" => Time.current.utc.iso8601 } }
+                         .merge((1..99).to_h { |item| [ "write@item#{item}", done ] }))
+      run = Run.find(run.id)
+      read = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        read << payload[:row_count].to_i if payload[:sql].match?(/\A\s*SELECT/i) && payload[:sql].include?("easy_flow_step_records")
+      end
+      begin
+        run.record("write@item100", "copy")
+      ensure
+        ActiveSupport::Notifications.unsubscribe(subscriber)
+      end
+
+      assert_operator read.sum, :<=, 2
+    end
+
+    test "recording a visit on a for_each box run takes the same number of database queries with 10 recorded visits as with 100" do
+      counts = [ 10, 100 ].map do |visits|
+        slug = "per-item-queries-#{visits}"
+        flow = Definition.create!(host: "dummy", slug: slug, persists: :each_step)
+        flow.publish_version(flow.definition_versions.create!(number: 1, definition: drawing.merge("slug" => slug, "nodes" => drawing["nodes"].map { |node| node["type"] == "ask" ? node.merge("type" => "question") : node })))
+        run = Run.start(flow)
+        done = { "value" => "copy", "completed_at" => Time.current.utc.iso8601 }
+        run.store_visits({ "outline" => { "value" => { "variants" => (1..visits).map { |number| "v#{number}" } }, "completed_at" => Time.current.utc.iso8601 } }
+                           .merge((1..(visits - 2)).to_h { |item| [ "write@item#{item}", done ] }))
+        run = Run.find(run.id)
+        queries = 0
+        subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+          queries += 1 unless payload[:name] == "SCHEMA"
+        end
+        begin
+          run.record("write@item#{visits - 1}", "copy")
+        ensure
+          ActiveSupport::Notifications.unsubscribe(subscriber)
+        end
+        queries
+      end
+
+      assert_equal counts.first, counts.last
+    end
+
+    test "recording a visit inside a for_each box that holds two steps reads the same number of visit outputs with 10 recorded visits as with 100" do
+      rows = [ 10, 100 ].map do |visits|
+        slug = "per-item-rows-#{visits}"
+        two_held = drawing.merge("slug" => slug,
+                                 "nodes" => drawing["nodes"].map { |node| node["type"] == "ask" ? node.merge("type" => "question") : node }
+                                                            .map { |node| node["id"] == "variants" ? node.merge("holds" => %w[write check]) : node } + [ { "id" => "check", "type" => "question" } ],
+                                 "edges" => drawing["edges"].map { |edge| edge["from"] == "write" && edge["to"] == "after" ? edge.merge("to" => "check") : edge } + [ { "from" => "check", "to" => "after" } ])
+        flow = Definition.create!(host: "dummy", slug: slug, persists: :each_step)
+        flow.publish_version(flow.definition_versions.create!(number: 1, definition: two_held))
+        run = Run.start(flow)
+        done = { "value" => "copy", "completed_at" => Time.current.utc.iso8601 }
+        run.store_visits({ "outline" => { "value" => { "variants" => (1..visits).map { |number| "v#{number}" } }, "completed_at" => Time.current.utc.iso8601 } }
+                           .merge((1..(visits - 2)).to_h { |item| [ "write@item#{item}", done ] }))
+        run = Run.find(run.id)
+        read = 0
+        subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+          read += payload[:row_count].to_i if payload[:sql].match?(/\A\s*SELECT/i) && payload[:sql].include?("easy_flow_step_records")
+        end
+        begin
+          run.record("write@item#{visits - 1}", "copy")
+        ensure
+          ActiveSupport::Notifications.unsubscribe(subscriber)
+        end
+        read
+      end
+
+      assert_equal rows.first, rows.last
+    end
+
+    test "after the last held step's visit for the last item, the run's next step is the step after the box, as replaying the whole run gives" do
+      run = stored_run
+      run.record("write@item1", "a")
+      run.record("write@item2", "b")
+      run.record("write@item3", "c")
+
+      replayed = run.digest.next_step(run.recorded.transform_keys(&:to_s)).id
+
+      assert_equal [ "after", "after" ], [ Run.find(run.id).next_step.id, replayed ]
+    end
+
+    test "after a visit to a step after the box, the run's next step is the one that replaying the whole run gives" do
+      extended = drawing.merge("slug" => "per-item-beyond",
+                               "nodes" => drawing["nodes"].map { |node| node["type"] == "ask" ? node.merge("type" => "question") : node } + [ { "id" => "finish", "type" => "question" } ],
+                               "edges" => drawing["edges"] + [ { "from" => "after", "to" => "finish" } ])
+      flow = Definition.create!(host: "dummy", slug: "per-item-beyond", persists: :each_step)
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: extended))
+      run = Run.start(flow)
+      [ [ "outline", outlined["outline"] ], [ "write@item1", "a" ], [ "write@item2", "b" ], [ "write@item3", "c" ], [ "after", "d" ] ].each { |key, value| run.record(key, value) }
+
+      replayed = run.digest.next_step(run.recorded.transform_keys(&:to_s)).id
+
+      assert_equal [ "finish", "finish" ], [ Run.find(run.id).next_step.id, replayed ]
+    end
+
+    test "a for_each step holds steps and offers a list,a concurrency, an item-failure rule and an item limit" do
       step_type = ForEach.step_type
 
       assert_equal [ true, { list: :string, concurrency: :integer, on_item_failure: :select, item_limit: :integer } ], [ step_type.holds_steps?, step_type.settings.fields ]

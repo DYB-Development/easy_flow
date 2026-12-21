@@ -131,6 +131,29 @@ module EasyFlow
       following.with(id: key) if pending?(following, key, state)
     end
 
+    def held_step_after_last(visits)
+      last = visits.last_key && VisitKey.parse(visits.last_key)
+      box = last&.item && last.pass == 1 && holder_of(last.step)
+      return unless box && concurrency_of(box) == 1
+      return held_step_in_same_item(box, last) unless leaves_box_after?(box, last.step)
+      return if stops_on_failure?(box) && failed?(step(last.step), visits.routing_state, {})
+
+      listed = listed_in(box, visits)
+      return unless listed.is_a?(Array) && last.item <= listed.size && listed.size <= item_limit_of(box)
+      return @document.node(@document.edges_from(last.step).first.to) if last.item == listed.size
+
+      first = first_held(box)
+      first.with(id: VisitKey.new(step: first.id, item: last.item + 1).to_s)
+    end
+
+    def held_step_in_same_item(box, last)
+      leaving = @document.edges_from(last.step)
+      return unless leaving.size == 1 && leaving.first.on.blank? && Array(box.config["holds"]).include?(leaving.first.to)
+
+      following = @document.node(leaving.first.to)
+      following.with(id: VisitKey.new(step: following.id, item: last.item).to_s)
+    end
+
     def loops_after_last?(visits)
       counted_loop_after_last(visits, ->(id) { visits.run_count(id).positive? }).present?
     end
@@ -189,6 +212,19 @@ module EasyFlow
     end
 
     private
+
+    def leaves_box_after?(box, id)
+      held = Array(box.config["holds"])
+      leaving = @document.edges_from(id)
+      leaving.any? && leaving.none? { |edge| held.include?(edge.to) }
+    end
+
+    def listed_in(box, visits)
+      step_id, output = step_type(box).list_named_by(box).split(".", 2)
+      key = visits.latest_key(step_id)
+      listed = key && visits.value_at(key)
+      listed.is_a?(Hash) && output ? listed[output] : listed
+    end
 
     def end_after_last(visits)
       state = visits.state
@@ -278,7 +314,12 @@ module EasyFlow
         key = visit_key(cursor.id, visits[cursor.id])
         items = repeats?(cursor) ? walk_items(cursor, visits[cursor.id], state, times, Path.new(recorded, latest, latest_times)) : ItemsWalk.new([], nil, nil)
         return [ recorded, items.ready.first, nil, items.ready ] if items.ready.any? && !state.key?(key)
-        return [ recorded, cursor.with(id: key), nil, [ cursor.with(id: key) ] ] if pending?(cursor, key, state)
+        if pending?(cursor, key, state)
+          return [ recorded, cursor.with(id: key), nil, [ cursor.with(id: key) ] ] unless repeats?(cursor) && items.problem.nil? && items.stopped_at.nil?
+
+          beyond = walk(state.merge(key => true), times)
+          return [ recorded, beyond[1], beyond[2], [ cursor.with(id: key) ] ]
+        end
 
         if state.key?(key)
           recorded << key

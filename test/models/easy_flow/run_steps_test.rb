@@ -111,6 +111,65 @@ module EasyFlow
       assert_equal 0, outputs_rows_read_during { run.record("a@51", { "result" => "passed" }) }
     end
 
+    def step_record_rows_read_during
+      rows = 0
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        sql = payload[:sql]
+        rows += payload[:row_count].to_i if sql.match?(/\A\s*SELECT/i) && sql.include?("easy_flow_step_records")
+      end
+      yield
+      rows
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber)
+    end
+
+    test "reading the completion time of one step on a run with 100 recorded visits loads no other visit" do
+      visits = (1..100).to_h { |number| [ "v#{number}", { "value" => "x", "completed_at" => "2026-12-01T09:30:00Z" } ] }
+      run = Run.start(five_step_flow)
+      run.store_visits(visits)
+      run = Run.find(run.id)
+      times = nil
+
+      rows = step_record_rows_read_during { times = run.completed_at("v42") }
+
+      assert_equal({ v42: Time.utc(2026, 12, 1, 9, 30) }, times)
+      assert_equal 1, rows
+    end
+
+    test "reading the completion times of 2 named steps on a run with 100 recorded visits loads no visit of any other step" do
+      visits = (1..100).to_h { |number| [ "v#{number}", { "value" => "x", "completed_at" => "2026-12-01T09:30:00Z" } ] }
+      run = Run.start(five_step_flow)
+      run.store_visits(visits)
+      run = Run.find(run.id)
+      times = nil
+
+      rows = step_record_rows_read_during { times = run.completed_at("v7", "v42") }
+
+      assert_equal %i[v42 v7], times.keys.sort
+      assert_equal 2, rows
+    end
+
+    test "reading the completion times of 2 named steps leaves out a named step with no completion time" do
+      run = Run.start(five_step_flow)
+      run.store_visits("v1" => { "value" => "x", "completed_at" => "2026-12-01T09:30:00Z" }, "v2" => { "value" => "y" })
+      run = Run.find(run.id)
+
+      times = run.completed_at("v1", "v2")
+
+      assert_equal %i[v1], times.keys
+    end
+
+    test "reading every completion time of a run returns each visit's time under its visit's key" do
+      run = Run.start(five_step_flow)
+      run.store_visits("v1" => { "value" => "x", "completed_at" => "2026-12-01T09:30:00Z" },
+        "v1@2" => { "value" => "x", "completed_at" => "2026-12-01T09:45:00Z" },
+        "v2" => { "value" => "y" })
+
+      times = Run.find(run.id).completed_at
+
+      assert_equal({ v1: Time.zone.parse("2026-12-01T09:30:00Z"), "v1@2": Time.zone.parse("2026-12-01T09:45:00Z") }, times)
+    end
+
     def values_read_from_step_records_during
       values = []
       reading_again = false

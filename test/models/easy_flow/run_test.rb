@@ -470,6 +470,39 @@ module EasyFlow
       assert_equal({ a: Time.zone.local(2026, 10, 12, 9, 30) }, response.reload.completed_at)
     end
 
+    test "reading the completion time of one step returns that step's time keyed by the step" do
+      response = timed_run
+      travel_to(Time.zone.local(2026, 10, 12, 9, 30)) { response.record("a", "x") }
+
+      assert_equal({ a: Time.zone.local(2026, 10, 12, 9, 30) }, response.reload.completed_at("a"))
+    end
+
+    test "reading the completion times of 2 named steps returns the time of each of those steps" do
+      flow = Definition.create!(host: "dummy", slug: "three-timed")
+      flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "three-timed", "entry" => "a",
+        "nodes" => %w[a b c].map { |id| { "id" => id, "type" => "question", "text" => id.upcase, "options" => [ "x" ] } },
+        "edges" => [ { "from" => "a", "to" => "b" }, { "from" => "b", "to" => "c" } ] }))
+      flow.publish_version(flow.definition_versions.first)
+      response = Run.start(flow)
+      travel_to(Time.zone.local(2026, 10, 12, 9, 30)) { response.record("a", "x") }
+      travel_to(Time.zone.local(2026, 10, 12, 10, 0)) { response.record("b", "x") }
+      travel_to(Time.zone.local(2026, 10, 12, 10, 30)) { response.record("c", "x") }
+
+      times = response.reload.completed_at("a", "c")
+
+      assert_equal({ a: Time.zone.local(2026, 10, 12, 9, 30), c: Time.zone.local(2026, 10, 12, 10, 30) }, times)
+    end
+
+    test "reading every completion time leaves out visits that have no completion time" do
+      response = timed_run
+      response.store_visits({
+        "a" => { "value" => "x", "completed_at" => "2026-10-12T09:30:00Z" },
+        "b" => { "value" => "y" }
+      })
+
+      assert_equal({ a: Time.zone.local(2026, 10, 12, 9, 30) }, response.reload.completed_at)
+    end
+
     test "saves a separate time for each later visit to the same step" do
       response = timed_run
       travel_to(Time.zone.local(2026, 10, 12, 9, 30)) { response.record("a", "x") }

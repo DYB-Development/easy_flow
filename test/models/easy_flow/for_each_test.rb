@@ -71,6 +71,31 @@ module EasyFlow
       assert_equal [ "check@item1", "check@item1" ], [ run.reload.next_step.id, replayed ]
     end
 
+    test "after the last held step's visit for an item that has more items after it, the run's next step is the first held step for the following item, as replaying the whole run gives, with no earlier visit's outputs read but the list's" do
+      two_held = drawing.merge("slug" => "per-item-last",
+                               "nodes" => drawing["nodes"].map { |node| node["type"] == "ask" ? node.merge("type" => "question") : node }
+                                                          .map { |node| node["id"] == "variants" ? node.merge("holds" => %w[write check]) : node } + [ { "id" => "check", "type" => "question" } ],
+                               "edges" => drawing["edges"].map { |edge| edge["from"] == "write" && edge["to"] == "after" ? edge.merge("to" => "check") : edge } + [ { "from" => "check", "to" => "after" } ])
+      flow = Definition.create!(host: "dummy", slug: "per-item-last", persists: :each_step)
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: two_held))
+      run = Run.start(flow)
+      [ [ "outline", outlined["outline"] ], [ "write@item1", "a" ], [ "check@item1", "b" ], [ "write@item2", "c" ] ].each { |key, value| run.record(key, value) }
+      run = Run.find(run.id)
+      rows = 0
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        rows += payload[:row_count].to_i if payload[:sql].match?(/\A\s*SELECT/i) && payload[:sql].include?("easy_flow_step_records")
+      end
+      begin
+        run.record("check@item2", "d")
+      ensure
+        ActiveSupport::Notifications.unsubscribe(subscriber)
+      end
+
+      replayed = run.digest.next_step(run.recorded.transform_keys(&:to_s)).id
+
+      assert_equal [ "write@item3", "write@item3", true ], [ run.reload.next_step.id, replayed, rows <= 2 ]
+    end
+
     test "a for_each step holds steps and offers a list, a concurrency, an item-failure rule and an item limit" do
       step_type = ForEach.step_type
 

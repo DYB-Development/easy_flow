@@ -138,7 +138,8 @@ module EasyFlow
       return if stops_on_failure?(box) && failed?(step(last.step), visits.routing_state, {})
 
       listed = listed_in(box, visits)
-      return unless listed.is_a?(Array) && last.item < listed.size && listed.size <= item_limit_of(box)
+      return unless listed.is_a?(Array) && last.item <= listed.size && listed.size <= item_limit_of(box)
+      return @document.node(@document.edges_from(last.step).first.to) if last.item == listed.size
 
       first = first_held(box)
       first.with(id: VisitKey.new(step: first.id, item: last.item + 1).to_s)

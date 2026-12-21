@@ -123,6 +123,27 @@ module EasyFlow
       assert_equal [ "write@item100", "write@item100", true ], [ run.reload.next_step.id, replayed, rows <= 2 ]
     end
 
+    test "after a visit inside the box in a run with 100 recorded visits, no earlier visit's outputs are read but the list's" do
+      flow = Definition.create!(host: "dummy", slug: "per-item-unread", persists: :each_step)
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: drawing.merge("slug" => "per-item-unread", "nodes" => drawing["nodes"].map { |node| node["type"] == "ask" ? node.merge("type" => "question") : node })))
+      run = Run.start(flow)
+      done = { "value" => "copy", "completed_at" => Time.current.utc.iso8601 }
+      run.store_visits({ "outline" => { "value" => { "variants" => (1..100).map { |number| "v#{number}" } }, "completed_at" => Time.current.utc.iso8601 } }
+                         .merge((1..99).to_h { |item| [ "write@item#{item}", done ] }))
+      run = Run.find(run.id)
+      read = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        read << payload[:row_count].to_i if payload[:sql].match?(/\A\s*SELECT/i) && payload[:sql].include?("easy_flow_step_records")
+      end
+      begin
+        run.record("write@item100", "copy")
+      ensure
+        ActiveSupport::Notifications.unsubscribe(subscriber)
+      end
+
+      assert_operator read.sum, :<=, 2
+    end
+
     test "after the last held step's visit for the last item, the run's next step is the step after the box, as replaying the whole run gives" do
       run = stored_run
       run.record("write@item1", "a")

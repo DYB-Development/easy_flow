@@ -93,5 +93,42 @@ module EasyFlow
 
       assert run.recorded_key?("s2")
     end
+
+    class Pantry
+      def reads
+        %w[stock]
+      end
+
+      def carry_out(_name, _values)
+        { "title" => "Boots" }
+      end
+    end
+
+    test "a stored run's step that names one earlier step's output reads no stored values of a step it does not name" do
+      EasyFlow.data_source = Pantry.new
+      flow = Definition.create!(host: "dummy", slug: "read-count-named", persists: :each_step)
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "read-count-named", "entry" => "pick",
+        "nodes" => [ { "id" => "pick", "type" => "question", "text" => "Which?", "options" => [ "good" ] },
+                     { "id" => "other", "type" => "question", "text" => "Other?", "options" => [ "x" ] },
+                     { "id" => "lookup", "type" => "read_data", "data" => "stock", "inputs" => [ { "name" => "sku", "step" => "pick", "output" => "answer" } ] } ],
+        "edges" => [ { "from" => "pick", "to" => "other" }, { "from" => "other", "to" => "lookup" } ] })))
+      run = Run.start(flow)
+      run.record("pick", "good")
+      run.record("other", "x")
+      run = Run.find(run.id)
+
+      unnamed_reads = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        next unless payload[:sql].match?(/\A\s*SELECT/i) && payload[:sql].include?("easy_flow_step_records")
+
+        unnamed_reads << payload[:sql] if Array(payload[:type_casted_binds]).flatten.include?("other") && payload[:sql].match?(/outputs/)
+      end
+      run.advance
+
+      assert_empty unnamed_reads
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+      EasyFlow.data_source = nil
+    end
   end
 end

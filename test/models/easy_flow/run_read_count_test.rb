@@ -127,6 +127,15 @@ module EasyFlow
       assert_equal "x", run.value_at(looping_key(3))
     end
 
+    def reads_asking_for_value_after(visits)
+      run = Run.find(looping_run(visits).id)
+      reads_during { run.value_at(looping_key(3)) }
+    end
+
+    test "asking a stored run with 100 recorded visits for the value at a visit key makes the same number of reads as with 5" do
+      assert_equal reads_asking_for_value_after(5), reads_asking_for_value_after(100)
+    end
+
     test "asking a stored run for the value at a visit key that is not recorded returns nothing" do
       run = Run.find(looping_run(5).id)
 

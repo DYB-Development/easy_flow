@@ -31,7 +31,7 @@ module EasyFlow
 
     def node(id)
       @nodes_by_id ||= nodes.reverse.to_h { |node| [ node.id, node ] }
-      @nodes_by_id[id]
+      @nodes_by_id[id.to_s.split("@").first]
     end
 
     def edges_from(id)

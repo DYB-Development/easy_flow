@@ -105,6 +105,12 @@ module EasyFlow
       assert_equal "b", document.node("b").id
     end
 
+    test "finds the node named before the @ of a visit key" do
+      document = Document.new({ "nodes" => [ { "id" => "a" }, { "id" => "b" } ] })
+
+      assert_equal "b", document.node("b@2").id
+    end
+
     test "finds no node for an id the document does not carry" do
       document = Document.new({ "nodes" => [ { "id" => "a" } ] })
 

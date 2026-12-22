@@ -49,5 +49,23 @@ module EasyFlow
 
       assert_equal({ a: "x", c: "x" }, Run.find(run.id).recorded)
     end
+
+    test "an ended run with 1000 visits of about 15 KB each reads its whole record in no more than twice the time of reading the same visits kept in one column" do
+      flow = Definition.create!(host: "dummy", slug: "ended-speed")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "ended-speed", "entry" => "q",
+        "nodes" => [ { "id" => "q", "type" => "question", "text" => "q", "options" => [ "x" ] },
+                     { "id" => "done", "type" => "terminal", "output" => "answered" } ],
+        "edges" => [ { "from" => "q", "to" => "done" } ] })))
+      run = Run.start(flow)
+      visits = (1..1000).to_h { |number| [ "q@#{number}", { "value" => { "answer" => "x" * 15_000 }, "completed_at" => Time.current.utc.iso8601 } ] }
+      run.store_visits(visits)
+      run.update_columns(ended_at_end: true, recorded: run.stored_visits)
+      timed = ->(&read) { 3.times.map { started = Process.clock_gettime(Process::CLOCK_MONOTONIC); read.call; Process.clock_gettime(Process::CLOCK_MONOTONIC) - started }.min }
+
+      whole = timed.call { Run.find(run.id).recorded }
+      one_column = timed.call { Run.find(run.id).read_attribute(:recorded).to_h }
+
+      assert_operator whole, :<=, one_column * 2
+    end
   end
 end

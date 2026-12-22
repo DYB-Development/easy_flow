@@ -213,7 +213,7 @@ module EasyFlow
     def visit_at(key)
       return stored_visits[key] unless keeps_answers?
 
-      columns = step_records.where(key: key).pick(*VISIT_COLUMNS.drop(1)) if recorded_key?(key)
+      columns = step_records.where(key: key).pick(*VISIT_COLUMNS.drop(1))
       visit_of(*columns) if columns
     end
 

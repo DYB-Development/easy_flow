@@ -95,6 +95,7 @@ module EasyFlow
 
     def recorded
       return read_attribute(:recorded).transform_values { |visit| visit["value"] } if keeps_answers? && !ended_at_end? && read_attribute(:recorded).present?
+      return with_ended_box(read_attribute(:recorded).to_h { |key, visit| [ key.to_sym, visit["value"] ] }) if keeps_answers? && read_attribute(:recorded).present?
 
       with_ended_box(visit_summary.recorded.dup)
     end

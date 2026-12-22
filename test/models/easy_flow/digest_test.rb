@@ -295,6 +295,13 @@ module EasyFlow
         "edges" => [ { "from" => "again", "to" => "done" } ] }
     end
 
+    test "looking up an id that no step has returns nothing" do
+      flow = digest({ "entry" => "a", "nodes" => [ { "id" => "a", "type" => "ask", "text" => "A?" } ], "edges" => [] })
+
+      assert_nil flow.step("missing")
+      assert_nil flow.step("missing@2")
+    end
+
     test "a step that comes back while its rule holds is asked again under its next visit" do
       assert_equal "again@2", digest(repeating).next_step({ "again" => "a" }).id
     end

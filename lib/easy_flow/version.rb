@@ -1,3 +1,3 @@
 module EasyFlow
-  VERSION = "0.63.3"
+  VERSION = "0.63.4"
 end

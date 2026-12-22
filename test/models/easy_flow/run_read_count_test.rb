@@ -162,6 +162,21 @@ module EasyFlow
       assert_equal (0...100).map { |index| looping_key(index) }, run.visit_keys
     end
 
+    test "asking a stored run with 100 recorded visits for its visit keys loads no visit's outputs" do
+      run = Run.find(looping_run(100).id)
+
+      outputs_reads = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        sql = payload[:sql]
+        outputs_reads << sql if sql.match?(/\A\s*SELECT/i) && sql.include?("easy_flow_step_records") && sql.match?(/outputs|\*/)
+      end
+      run.visit_keys
+
+      assert_empty outputs_reads
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+    end
+
     class Pantry
       def reads
         %w[stock]

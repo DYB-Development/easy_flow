@@ -150,6 +150,12 @@ module EasyFlow
       assert_equal [ "s1", { "answer" => "x" } ], run.latest_visit("s1")
     end
 
+    test "asking a stored run for the latest visit of a step does not return another step's visit that was recorded later" do
+      run = Run.find(looping_run(5).id)
+
+      assert_equal [ "b@2", "x" ], run.latest_visit("b")
+    end
+
     class Pantry
       def reads
         %w[stock]

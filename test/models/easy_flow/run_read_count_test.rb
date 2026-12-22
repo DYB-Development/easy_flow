@@ -67,6 +67,25 @@ module EasyFlow
       assert_equal looping_key(101), run.next_step.id
     end
 
+    def seconds_recording_after(visits, tries: 5)
+      flow = looping_run(visits).flow
+      ids = Array.new(tries) { Run.start(flow).tap { |made| made.store_visits((0...visits).to_h { |index| [ looping_key(index), { "value" => "x" } ] }) }.id }
+      ids.map do |id|
+        run = Run.find(id)
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        run.record(looping_key(visits), "x")
+        run.next_step
+        Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+      end.min
+    end
+
+    test "recording a visit and asking for the next step on a stored run with 100 recorded visits takes no more than twice as long as on a run with 5" do
+      with_five = seconds_recording_after(5)
+      with_hundred = seconds_recording_after(100)
+
+      assert_operator with_hundred, :<=, with_five * 2
+    end
+
     test "checking whether each visit of a stored run is recorded uses one read of the run's stored keys" do
       run = Run.find(Run.start(stored_flow).id)
       run.record("s1", { "answer" => "x" })

@@ -3,6 +3,7 @@ inherit_gem: { rubocop-rails-omakase: rubocop.yml }
 
 # The dummy app and generated schema are not source we hand-write — don't lint them.
 AllCops:
+  TargetRubyVersion: 3.3
   Exclude:
     - "test/dummy/**/*"
 

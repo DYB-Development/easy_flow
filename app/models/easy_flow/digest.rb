@@ -323,6 +323,7 @@ module EasyFlow
       answers_at_visit = {}
       answered = 0
       cursor = entry
+      reaching = Reaching.new(self, state, recorded)
 
       while cursor
         return [ recorded, nil, cursor.id ] if visits[cursor.id].positive? && answers_at_visit[cursor.id] == answered
@@ -346,7 +347,7 @@ module EasyFlow
           latest_times[cursor.id] = times[key] if times.key?(key)
           answered += 1 if step_type(cursor)&.awaits_input?
         end
-        cursor = repeats?(cursor) ? box_exit(cursor, items) : successor(cursor, reached(state, recorded).merge(latest), latest_times)
+        cursor = repeats?(cursor) ? box_exit(cursor, items) : successor(cursor, reaching.with(latest), latest_times)
       end
 
       [ recorded, nil ]
@@ -464,6 +465,21 @@ module EasyFlow
         items.problem ? edge.on.to_s == "failed" : edge.on.to_s != "failed"
       end
       leaving && @document.node(leaving.to)
+    end
+
+    class Reaching
+      def initialize(digest, state, recorded)
+        @all = state.to_h
+        @recorded = recorded
+        @synced = 0
+        @reached = @all.reject { |key, _value| digest.step(key) }
+      end
+
+      def with(latest)
+        @recorded[@synced..].each { |key| @reached[key] = @all[key] if @all.key?(key) }
+        @synced = @recorded.size
+        @reached.update(latest)
+      end
     end
 
     def reached(state, recorded)

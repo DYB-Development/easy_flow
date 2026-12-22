@@ -136,6 +136,19 @@ module EasyFlow
       assert_equal 1, rows
     end
 
+    test "reading the value at one visit key on a run with 100 recorded visits loads no other visit's outputs" do
+      visits = (1..100).to_h { |number| [ "v#{number}", { "value" => "value of v#{number}" } ] }
+      run = Run.start(five_step_flow)
+      run.store_visits(visits)
+      run = Run.find(run.id)
+      value = nil
+
+      rows = step_record_rows_read_during { value = run.value_at("v42") }
+
+      assert_equal "value of v42", value
+      assert_equal 1, rows
+    end
+
     test "reading the completion times of 2 named steps on a run with 100 recorded visits loads no visit of any other step" do
       visits = (1..100).to_h { |number| [ "v#{number}", { "value" => "x", "completed_at" => "2026-12-01T09:30:00Z" } ] }
       run = Run.start(five_step_flow)
@@ -269,6 +282,14 @@ ensure
       assert_equal [], %w[s1 s3 s5].select { |id| read.include?("answer of #{id}") }
     ensure
       EasyFlow.registry.instance_variable_get(:@step_types).delete(:probe)
+    end
+
+    test "asking a run for the latest visit of a step that was never visited returns nothing" do
+      run = Run.start(five_step_flow)
+      run.store_visits({ "s1" => { "value" => "x" } })
+      run = Run.find(run.id)
+
+      assert_nil run.latest_visit("s2")
     end
   end
 end

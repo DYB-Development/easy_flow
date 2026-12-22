@@ -121,6 +121,62 @@ module EasyFlow
       assert run.recorded_key?("s2")
     end
 
+    test "asking a stored run for the value at a visit key that is recorded returns that visit's value" do
+      run = Run.find(looping_run(5).id)
+
+      assert_equal "x", run.value_at(looping_key(3))
+    end
+
+    def reads_asking_for_value_after(visits)
+      run = Run.find(looping_run(visits).id)
+      reads_during { run.value_at(looping_key(3)) }
+    end
+
+    test "asking a stored run with 100 recorded visits for the value at a visit key makes the same number of reads as with 5" do
+      assert_equal reads_asking_for_value_after(5), reads_asking_for_value_after(100)
+    end
+
+    test "asking a stored run for the value at a visit key that is not recorded returns nothing" do
+      run = Run.find(looping_run(5).id)
+
+      assert_nil run.value_at(looping_key(50))
+    end
+
+    test "asking a stored run for a step's latest visit returns its only visit's key and value" do
+      run = Run.find(Run.start(stored_flow).id)
+      run.store_visits({ "s1" => { "value" => { "answer" => "x" } } })
+      run = Run.find(run.id)
+
+      assert_equal [ "s1", { "answer" => "x" } ], run.latest_visit("s1")
+    end
+
+    test "asking a stored run for the latest visit of a step does not return another step's visit that was recorded later" do
+      run = Run.find(looping_run(5).id)
+
+      assert_equal [ "b@2", "x" ], run.latest_visit("b")
+    end
+
+    test "asking a stored run with 100 recorded visits for its visit keys returns every key in recorded order" do
+      run = Run.find(looping_run(100).id)
+
+      assert_equal (0...100).map { |index| looping_key(index) }, run.visit_keys
+    end
+
+    test "asking a stored run with 100 recorded visits for its visit keys loads no visit's outputs" do
+      run = Run.find(looping_run(100).id)
+
+      outputs_reads = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        sql = payload[:sql]
+        outputs_reads << sql if sql.match?(/\A\s*SELECT/i) && sql.include?("easy_flow_step_records") && sql.match?(/outputs|\*/)
+      end
+      run.visit_keys
+
+      assert_empty outputs_reads
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+    end
+
     class Pantry
       def reads
         %w[stock]

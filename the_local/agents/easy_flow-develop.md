@@ -740,6 +740,40 @@ Use this when the app needs one visit of a stored run on its own, such as the va
 5. Recording a step writes that step's record alone and loads no other visit's outputs. `run.record` followed by `run.next_step` makes the same number of database reads whether the run holds 5 visits or 100, so calling them once per step of a long run keeps each call's cost the same. Going back, moving a run onto a version whose path differs, and `run.store_visits` write every step record of the run again.
 6. Publish a flow set to save each step with a step type that includes `EasyFlow::Inputs`, name an earlier question as its input, walk it past the step, and check the step's record holds a pointer to the question's visit and that `input_values` returns the answer given.
 
+### Read one visit of a run
+
+When the app needs one answer from a run, read that visit alone. Each read costs the same whether the run holds 5 visits or 100.
+
+1. `run.value_at(key)` reads the value of one visit by its visit key and loads no other visit. It returns nothing when the run holds no such visit.
+
+```ruby
+run.value_at("write@item1")
+# => {"text" => "Hello"}
+```
+
+2. `run.latest_visit(step_id)` reads a step's latest visit. It returns the visit key and its value, or nothing when the step has no visit.
+
+```ruby
+run.latest_visit("write")
+# => ["write@item2", {"text" => "Hello again"}]
+```
+
+3. `run.last_visit` reads the last recorded visit. It returns the visit key and its value, or nothing when the run holds no visit.
+
+```ruby
+run.last_visit
+# => ["write@item2", {"text" => "Hello again"}]
+```
+
+4. `run.visit_keys` lists the run's visit keys without their values and loads no visit's outputs.
+
+```ruby
+run.visit_keys
+# => ["write", "write@item2"]
+```
+
+Use `run.recorded`, `run.completed_at`, `run.stored_visits` or `run.walked(...)` only where the whole run is needed.
+
 ## Conventions
 
 - A step type's id comes from its class name or the id passed to `EasyFlow.step`, and it is stored in flow documents, so renaming the class or id breaks every flow that uses it.

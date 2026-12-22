@@ -84,6 +84,34 @@ EasyFlow::Inputs.values_of(step, run.state, run: run)
 
 A step is given and reads only the outputs of the earlier steps it names as inputs.
 
+`run.value_at(key)` reads the value of one visit by its visit key and loads no other visit. It returns nothing when the run holds no such visit:
+
+```ruby
+run.value_at("write@item1")
+# => {"text" => "Hello"}
+```
+
+`run.latest_visit(step_id)` reads a step's latest visit and loads no other visit. It returns the visit key and its value, or nothing when the step has no visit:
+
+```ruby
+run.latest_visit("write")
+# => ["write@item2", {"text" => "Hello again"}]
+```
+
+`run.last_visit` reads the last recorded visit and loads no other visit. It returns the visit key and its value, or nothing when the run holds no visit:
+
+```ruby
+run.last_visit
+# => ["write@item2", {"text" => "Hello again"}]
+```
+
+`run.visit_keys` lists the run's visit keys without their values and loads no visit's outputs:
+
+```ruby
+run.visit_keys
+# => ["write", "write@item2"]
+```
+
 `run.recorded`, `run.completed_at`, `run.stored_visits` and `run.walked(...)` read every step record of the run. Use them where the whole run is needed, such as a completion page or a summary of every answer.
 
 The kept answers are worked out when a step is saved. A step type of the app's own whose `route` reads data outside the run keeps the answer worked out at that save, and a change to that data is not seen until the run's next save.

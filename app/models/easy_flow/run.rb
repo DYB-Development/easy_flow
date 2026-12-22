@@ -44,6 +44,28 @@ module EasyFlow
       keeps_answers? ? visit_summary.key?(step_id.to_s) : stored_visits.key?(step_id.to_s)
     end
 
+    def value_at(key)
+      visit_at(key.to_s)&.fetch("value")
+    end
+
+    def visit_keys
+      return stored_visits.keys unless keeps_answers?
+
+      step_records.order(:position).pluck(:key)
+    end
+
+    def latest_visit(step_id)
+      key = visit_summary.latest_key(step_id.to_s) or return
+
+      [ key, value_at(key) ]
+    end
+
+    def last_visit
+      key = visit_summary.last_key or return
+
+      [ key, value_at(key) ]
+    end
+
     def store_visits(stored)
       transaction do
         update_columns(steps_kept: true, recorded: nil, step_summary: {})
@@ -209,7 +231,7 @@ module EasyFlow
     def visit_at(key)
       return stored_visits[key] unless keeps_answers?
 
-      columns = step_records.where(key: key).pick(*VISIT_COLUMNS.drop(1)) if recorded_key?(key)
+      columns = step_records.where(key: key).pick(*VISIT_COLUMNS.drop(1))
       visit_of(*columns) if columns
     end
 

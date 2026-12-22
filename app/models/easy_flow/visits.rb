@@ -54,6 +54,16 @@ module EasyFlow
       state.merge(latest_values)
     end
 
+    def latest_key(step_id)
+      latest = nil
+      stored_keys = @stored.keys
+      stored_keys.each do |key|
+        step, visit, written = VisitKey.parts_of(key)
+        latest = [ visit, written ] if step == step_id.to_s && !(latest && latest.first >= visit)
+      end
+      latest&.last
+    end
+
     def last_key
       state.keys.last
     end

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.63.3] - 2026-12-21
+
+### Fixed
+
+- A run of a flow with a For each box records the box's output once its last item's held steps are recorded, so a step after the box that reads the box's items is given every item's values again, as it was before 0.63.2. Finding the step after the box still does not replay the run.
+
 ## [0.63.2] - 2026-12-21
 
 ### Added

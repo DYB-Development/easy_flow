@@ -48,6 +48,12 @@ module EasyFlow
       visit_at(key.to_s)&.fetch("value")
     end
 
+    def visit_keys
+      return stored_visits.keys unless keeps_answers?
+
+      step_records.order(:position).pluck(:key)
+    end
+
     def latest_visit(step_id)
       key = visit_summary.latest_key(step_id.to_s) or return
 

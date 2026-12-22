@@ -121,6 +121,12 @@ module EasyFlow
       assert run.recorded_key?("s2")
     end
 
+    test "asking a stored run for the value at a visit key that is recorded returns that visit's value" do
+      run = Run.find(looping_run(5).id)
+
+      assert_equal "x", run.value_at(looping_key(3))
+    end
+
     class Pantry
       def reads
         %w[stock]

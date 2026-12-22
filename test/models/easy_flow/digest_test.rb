@@ -100,6 +100,14 @@ module EasyFlow
       assert_equal "gate", digest(branching).step("gate").id
     end
 
+    test "finds the step with the given id in a flow of 100 steps" do
+      nodes = (1..100).map { |number| { "id" => "step_#{number}", "type" => "ask" } }
+      edges = (1..99).map { |number| { "from" => "step_#{number}", "to" => "step_#{number + 1}" } }
+      long = digest({ "entry" => "step_1", "nodes" => nodes, "edges" => edges })
+
+      assert_equal "step_73", long.step("step_73").id
+    end
+
     test "reports what a step requires" do
       assert_equal [ "first" ], digest(branching).requirements("gate")
     end

@@ -229,6 +229,17 @@ module EasyFlow
                    Run.find(run.id).recorded[:variants]["items"]
     end
 
+    test "after the last held step's visit for the last item of the box's second pass, the run holds the second pass's items under the box's second visit" do
+      document = looping.merge("slug" => "per-item-twice", "nodes" => looping["nodes"].map { |node| node["type"] == "ask" || node["type"] == "reported" ? node.merge("type" => "question") : node })
+      flow = Definition.create!(host: "dummy", slug: "per-item-twice", persists: :each_step)
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: document))
+      run = Run.start(flow)
+      [ [ "outline", { "variants" => %w[a b] } ], [ "write@item1", "a" ], [ "write@item2", "b" ], [ "review", "again" ],
+        [ "outline@2", { "variants" => %w[x y z] } ], [ "write@item1@pass2", "x" ], [ "write@item2@pass2", "y" ], [ "write@item3@pass2", "z" ] ].each { |key, value| run.record(key, value) }
+
+      assert_equal [ { "write" => "x" }, { "write" => "y" }, { "write" => "z" } ], Run.find(run.id).recorded[:"variants@2"]&.fetch("items")
+    end
+
     test "after a visit to a step after the box, the run's next step is the one that replaying the whole run gives" do
       extended = drawing.merge("slug" => "per-item-beyond",
                                "nodes" => drawing["nodes"].map { |node| node["type"] == "ask" ? node.merge("type" => "question") : node } + [ { "id" => "finish", "type" => "question" } ],

@@ -74,6 +74,8 @@ module EasyFlow
       return true if key == last_key
       return false unless entry(key.split("@").first)
 
+      return true if key == latest_key(key.split("@").first)
+
       @known.fetch(key) { @known[key] = !beyond_latest?(key) && @run.step_records.exists?(key: key) }
     end
 

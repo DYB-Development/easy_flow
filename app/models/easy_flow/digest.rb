@@ -171,7 +171,7 @@ module EasyFlow
 
     def ends_after_last?(visits)
       ended = end_after_last(visits)
-      ended.present? && @document.edges_from(ended.id).none?
+      (ended.present? && @document.edges_from(ended.id).none?) || dead_end_after_last?(visits)
     end
 
     def reaches_its_end_after_last?(visits)
@@ -238,13 +238,21 @@ module EasyFlow
     end
 
     def end_after_last(visits)
-      state = visits.state
-      return if state.empty? || steps.any? { |node| repeats?(node) }
+      following = step_following_last(visits)
+      following if following && step_type(following)&.ends_here?
+    end
+
+    def dead_end_after_last?(visits)
+      last = visits.state.empty? ? nil : step(visits.last_key)
+      !last.nil? && steps.none? { |node| repeats?(node) } && step_following_last(visits).nil?
+    end
+
+    def step_following_last(visits)
+      return if visits.state.empty? || steps.any? { |node| repeats?(node) }
 
       last = step(visits.last_key)
       following = last && successor(last, visits.routing_state, visits.latest_completed_at, visits.stored_runs(last.id))
-      following = past_routing_steps(following, visits)
-      following if following && step_type(following)&.ends_here?
+      past_routing_steps(following, visits)
     end
 
     def loop_cannot_stop_after?(last)
@@ -315,6 +323,7 @@ module EasyFlow
       answers_at_visit = {}
       answered = 0
       cursor = entry
+      reaching = Reaching.new(self, state, recorded)
 
       while cursor
         return [ recorded, nil, cursor.id ] if visits[cursor.id].positive? && answers_at_visit[cursor.id] == answered
@@ -338,7 +347,7 @@ module EasyFlow
           latest_times[cursor.id] = times[key] if times.key?(key)
           answered += 1 if step_type(cursor)&.awaits_input?
         end
-        cursor = repeats?(cursor) ? box_exit(cursor, items) : successor(cursor, reached(state, recorded).merge(latest), latest_times)
+        cursor = repeats?(cursor) ? box_exit(cursor, items) : successor(cursor, reaching.with(latest), latest_times)
       end
 
       [ recorded, nil ]
@@ -456,6 +465,21 @@ module EasyFlow
         items.problem ? edge.on.to_s == "failed" : edge.on.to_s != "failed"
       end
       leaving && @document.node(leaving.to)
+    end
+
+    class Reaching
+      def initialize(digest, state, recorded)
+        @all = state.to_h
+        @recorded = recorded
+        @synced = 0
+        @reached = @all.reject { |key, _value| digest.step(key) }
+      end
+
+      def with(latest)
+        @recorded[@synced..].each { |key| @reached[key] = @all[key] if @all.key?(key) }
+        @synced = @recorded.size
+        @reached.update(latest)
+      end
     end
 
     def reached(state, recorded)

@@ -108,6 +108,24 @@ module EasyFlow
       assert_equal "step_73", long.step("step_73").id
     end
 
+    test "looking up every step by its id in a flow of 100 steps builds no step again after the first lookup" do
+      nodes = (1..100).map { |number| { "id" => "step_#{number}", "type" => "ask" } }
+      edges = (1..99).map { |number| { "from" => "step_#{number}", "to" => "step_#{number + 1}" } }
+      long = digest({ "entry" => "step_1", "nodes" => nodes, "edges" => edges })
+      built = 0
+      counting = Module.new { define_method(:new) { |*args, **options| built += 1; super(*args, **options) } }
+      Node.singleton_class.prepend(counting)
+
+      long.step("step_1")
+      after_first = built
+      (1..100).each { |number| long.step("step_#{number}") }
+      (1..100).each { |number| long.step("step_#{number}@2") }
+
+      assert_equal after_first, built
+    ensure
+      counting&.send(:define_method, :new) { |*args, **options| super(*args, **options) }
+    end
+
     test "reports what a step requires" do
       assert_equal [ "first" ], digest(branching).requirements("gate")
     end

@@ -68,7 +68,11 @@ module EasyFlow
     end
 
     def recorded
-      visit_summary.recorded.dup
+      visits = visit_summary.recorded.dup
+      box = digest.box_ended_after_last(visit_summary) if keeps_answers?
+      return visits if box.nil? || visits.key?(box.id.to_sym)
+
+      visits.merge(box.id.to_sym => digest.items_ended(box.id, visits.transform_keys(&:to_s)))
     end
 
     def state

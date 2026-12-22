@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.63.4] - 2026-12-22
+
+### Changed
+
+- Recording a step visit on a stored run and asking for its next step make the same number of database reads whether the run holds 5 visits or 100, including when the last recorded step has no connection leaving it.
+- Looking up a flow's step by its id or by a visit key such as `id@2` no longer rebuilds the flow's steps on each lookup.
+
 ## [0.63.3] - 2026-12-21
 
 ### Fixed

@@ -91,6 +91,13 @@ run.value_at("write@item1")
 # => {"text" => "Hello"}
 ```
 
+`run.latest_visit(step_id)` reads a step's latest visit and loads no other visit. It returns the visit key and its value, or nothing when the step has no visit:
+
+```ruby
+run.latest_visit("write")
+# => ["write@item2", {"text" => "Hello again"}]
+```
+
 `run.recorded`, `run.completed_at`, `run.stored_visits` and `run.walked(...)` read every step record of the run. Use them where the whole run is needed, such as a completion page or a summary of every answer.
 
 The kept answers are worked out when a step is saved. A step type of the app's own whose `route` reads data outside the run keeps the answer worked out at that save, and a change to that data is not seen until the run's next save.

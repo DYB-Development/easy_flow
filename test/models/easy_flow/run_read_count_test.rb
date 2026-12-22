@@ -127,6 +127,12 @@ module EasyFlow
       assert_equal "x", run.value_at(looping_key(3))
     end
 
+    test "asking a stored run for the value at a visit key that is not recorded returns nothing" do
+      run = Run.find(looping_run(5).id)
+
+      assert_nil run.value_at(looping_key(50))
+    end
+
     class Pantry
       def reads
         %w[stock]

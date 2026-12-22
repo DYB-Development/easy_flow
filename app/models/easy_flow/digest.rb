@@ -171,7 +171,7 @@ module EasyFlow
 
     def ends_after_last?(visits)
       ended = end_after_last(visits)
-      ended.present? && @document.edges_from(ended.id).none?
+      (ended.present? && @document.edges_from(ended.id).none?) || dead_end_after_last?(visits)
     end
 
     def reaches_its_end_after_last?(visits)
@@ -238,13 +238,21 @@ module EasyFlow
     end
 
     def end_after_last(visits)
-      state = visits.state
-      return if state.empty? || steps.any? { |node| repeats?(node) }
+      following = step_following_last(visits)
+      following if following && step_type(following)&.ends_here?
+    end
+
+    def dead_end_after_last?(visits)
+      last = visits.state.empty? ? nil : step(visits.last_key)
+      !last.nil? && steps.none? { |node| repeats?(node) } && step_following_last(visits).nil?
+    end
+
+    def step_following_last(visits)
+      return if visits.state.empty? || steps.any? { |node| repeats?(node) }
 
       last = step(visits.last_key)
       following = last && successor(last, visits.routing_state, visits.latest_completed_at, visits.stored_runs(last.id))
-      following = past_routing_steps(following, visits)
-      following if following && step_type(following)&.ends_here?
+      past_routing_steps(following, visits)
     end
 
     def loop_cannot_stop_after?(last)

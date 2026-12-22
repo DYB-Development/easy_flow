@@ -48,6 +48,12 @@ module EasyFlow
       visit_at(key.to_s)&.fetch("value")
     end
 
+    def latest_visit(step_id)
+      key = visit_summary.latest_key(step_id.to_s) or return
+
+      [ key, value_at(key) ]
+    end
+
     def store_visits(stored)
       transaction do
         update_columns(steps_kept: true, recorded: nil, step_summary: {})

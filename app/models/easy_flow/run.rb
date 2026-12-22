@@ -30,8 +30,10 @@ module EasyFlow
       visit["ahead"] = true unless recorded_key?(step_id) || awaited?(step_id)
       return update!(recorded: stored_visits.merge(step_id.to_s => visit)) unless keeps_answers?
 
-      write_visit(step_id.to_s, visit)
-      keep_answers
+      transaction do
+        write_visit(step_id.to_s, visit)
+        keep_answers
+      end
     end
 
     def stored_visits

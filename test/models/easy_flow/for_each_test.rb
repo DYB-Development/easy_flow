@@ -219,6 +219,16 @@ module EasyFlow
                    Run.find(run.id).recorded[:variants])
     end
 
+    test "after the last held step's visit for the last item, the run holds the box's items output listing each item's held-step values in item order" do
+      run = stored_run
+      run.record("write@item1", "first-copy")
+      run.record("write@item2", "second-copy")
+      run.record("write@item3", "third-copy")
+
+      assert_equal [ { "write" => "first-copy" }, { "write" => "second-copy" }, { "write" => "third-copy" } ],
+                   Run.find(run.id).recorded[:variants]["items"]
+    end
+
     test "after a visit to a step after the box, the run's next step is the one that replaying the whole run gives" do
       extended = drawing.merge("slug" => "per-item-beyond",
                                "nodes" => drawing["nodes"].map { |node| node["type"] == "ask" ? node.merge("type" => "question") : node } + [ { "id" => "finish", "type" => "question" } ],

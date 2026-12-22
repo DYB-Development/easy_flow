@@ -8,4 +8,12 @@ class ReadmeReadingVisitsTest < ActiveSupport::TestCase
     assert code_blocks.any? { |code| code.include?("run.value_at(") }, "expected a Ruby example calling run.value_at(key)"
     assert_match(/`run\.value_at\(/, readme.gsub(/```ruby\n.*?```/m, ""), "expected the prose to describe run.value_at")
   end
+
+  test "the README describes how to read a step's latest visit with an example" do
+    readme = File.read(File.expand_path("../README.md", __dir__))
+    code_blocks = readme.scan(/```ruby\n(.*?)```/m).flatten
+
+    assert code_blocks.any? { |code| code.include?("run.latest_visit(") }, "expected a Ruby example calling run.latest_visit(step_id)"
+    assert_match(/`run\.latest_visit\(/, readme.gsub(/```ruby\n.*?```/m, ""), "expected the prose to describe run.latest_visit")
+  end
 end

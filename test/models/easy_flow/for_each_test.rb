@@ -167,6 +167,34 @@ module EasyFlow
       assert_equal [ "after", true ], [ following, rows <= 2 ]
     end
 
+    test "after the last held step's visit for the last item in a run with 100 recorded visits, working out the next step after the box reads no visit's outputs but the list's and the items' held steps" do
+      reading = [ { "name" => "items", "step" => "variants", "output" => "items" } ]
+      document = drawing.merge("slug" => "per-item-needed",
+                               "nodes" => drawing["nodes"].map { |node| node["id"] == "after" ? node.merge("inputs" => reading) : node }
+                                                          .map { |node| node["type"] == "ask" ? node.merge("type" => "question") : node } + [ { "id" => "prep", "type" => "question" } ],
+                               "edges" => drawing["edges"].map { |edge| edge["from"] == "start" ? edge.merge("to" => "prep") : edge } + [ { "from" => "prep", "to" => "outline" } ])
+      flow = Definition.create!(host: "dummy", slug: "per-item-needed", persists: :each_step)
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: document))
+      run = Run.start(flow)
+      done = { "value" => "copy", "completed_at" => Time.current.utc.iso8601 }
+      run.store_visits({ "prep" => { "value" => "ready", "completed_at" => Time.current.utc.iso8601 },
+                         "outline" => { "value" => { "variants" => (1..100).map { |number| "v#{number}" } }, "completed_at" => Time.current.utc.iso8601 } }
+                         .merge((1..99).to_h { |item| [ "write@item#{item}", done ] }))
+      run = Run.find(run.id)
+      rows = 0
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        rows += payload[:row_count].to_i if payload[:sql].match?(/\A\s*SELECT/i) && payload[:sql].include?("easy_flow_step_records")
+      end
+      begin
+        run.record("write@item100", "copy")
+        following = run.next_step&.id
+      ensure
+        ActiveSupport::Notifications.unsubscribe(subscriber)
+      end
+
+      assert_equal [ "after", true ], [ following, rows <= 101 ]
+    end
+
     test "recording a visit on a for_each box run takes the same number of database queries with 10 recorded visits as with 100" do
       counts = [ 10, 100 ].map do |visits|
         slug = "per-item-queries-#{visits}"

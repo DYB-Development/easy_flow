@@ -142,6 +142,14 @@ module EasyFlow
       assert_nil run.value_at(looping_key(50))
     end
 
+    test "asking a stored run for a step's latest visit returns its only visit's key and value" do
+      run = Run.find(Run.start(stored_flow).id)
+      run.store_visits({ "s1" => { "value" => { "answer" => "x" } } })
+      run = Run.find(run.id)
+
+      assert_equal [ "s1", { "answer" => "x" } ], run.latest_visit("s1")
+    end
+
     class Pantry
       def reads
         %w[stock]

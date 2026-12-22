@@ -280,6 +280,41 @@ module EasyFlow
                    Run.find(run.id).recorded[:variants]["items"]
     end
 
+    test "after the last held step's visit for the last item, the step after the box is given every item's values with the same number of database queries and step lookups for 5 items as for 100" do
+      results = [ 5, 100 ].map do |count|
+        slug = "per-item-every-#{count}"
+        reading = [ { "name" => "items", "step" => "variants", "output" => "items" } ]
+        document = drawing.merge("slug" => slug, "nodes" => drawing["nodes"].map { |node| node["id"] == "after" ? node.merge("inputs" => reading) : node }
+                                                                           .map { |node| node["type"] == "ask" ? node.merge("type" => "question") : node })
+        flow = Definition.create!(host: "dummy", slug: slug, persists: :each_step)
+        flow.publish_version(flow.definition_versions.create!(number: 1, definition: document))
+        run = Run.start(flow)
+        stamp = Time.current.utc.iso8601
+        run.store_visits({ "outline" => { "value" => { "variants" => (1..count).map { |number| "v#{number}" } }, "completed_at" => stamp } }
+                           .merge((1...count).to_h { |item| [ "write@item#{item}", { "value" => "copy#{item}", "completed_at" => stamp } ] }))
+        run = Run.find(run.id)
+        queries = 0
+        subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+          queries += 1 unless payload[:name] == "SCHEMA"
+        end
+        built = 0
+        counter_on = { on: true }
+        counter = Module.new { define_method(:nodes) { |*args| built += 1 if counter_on[:on]; super(*args) } }
+        Document.prepend(counter)
+        begin
+          run.record("write@item#{count}", "copy#{count}")
+          following = run.next_step
+          given = Inputs.values_of(following, run.state.transform_keys(&:to_s), run: run)
+        ensure
+          counter_on[:on] = false
+          ActiveSupport::Notifications.unsubscribe(subscriber)
+        end
+        [ [ queries, built ], given["items"].map { |item| item["write"] } ]
+      end
+
+      assert_equal [ results.first.first, (1..100).map { |item| "copy#{item}" } ], [ results.last.first, results.last.last ]
+    end
+
     test "a step after a box over 3 items, each with a recorded held-step value, that names the box's items output as an input is given the 3 items' values in order" do
       run = stored_run
       run.record("write@item1", "first-copy")

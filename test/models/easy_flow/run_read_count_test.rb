@@ -72,5 +72,15 @@ module EasyFlow
 
       assert_operator reads, :<=, 1
     end
+
+    test "a visit of a stored run that was never recorded is not reported as recorded once the stored keys have been read" do
+      run = Run.find(Run.start(stored_flow).id)
+      run.store_visits({ "s1" => { "value" => "x" }, "s1@3" => { "value" => "x" } })
+      run = Run.find(run.id)
+      steps = StoredSteps.new(run, run.step_summary)
+
+      assert steps.state.key?("s1")
+      assert_not steps.state.key?("s1@2")
+    end
   end
 end

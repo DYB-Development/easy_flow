@@ -31,6 +31,8 @@ module EasyFlow
       return update!(recorded: stored_visits.merge(step_id.to_s => visit)) unless keeps_answers?
 
       transaction do
+        lock!
+        forget_visits
         write_visit(step_id.to_s, visit)
         keep_answers
       end

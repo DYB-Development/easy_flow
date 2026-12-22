@@ -6,7 +6,7 @@ module EasyFlow
     end
 
     def nodes
-      Array(@document["nodes"]).map { |node| Node.new(id: node["id"], type: node["type"], config: node.except("id", "type")) }
+      @nodes ||= Array(@document["nodes"]).map { |node| Node.new(id: node["id"], type: node["type"], config: node.except("id", "type")) }
     end
 
     def edges
@@ -30,7 +30,8 @@ module EasyFlow
     end
 
     def node(id)
-      nodes.find { |node| node.id == id }
+      @nodes_by_id ||= nodes.reverse.to_h { |node| [ node.id, node ] }
+      @nodes_by_id[id]
     end
 
     def edges_from(id)

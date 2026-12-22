@@ -60,6 +60,18 @@ jobs:
 
   system:
     runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 1s
+          --health-timeout 5s
+          --health-retries 30
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -75,9 +87,20 @@ jobs:
           RAILS_ENV: test
         run: bin/rails app:tailwindcss:build
 
+      - name: Create the test database
+        env:
+          RAILS_ENV: test
+          DB_HOST: localhost
+          DB_USERNAME: postgres
+          DB_PASSWORD: password
+        run: bin/rails db:create db:schema:load
+
       - name: Run browser tests
         env:
           RAILS_ENV: test
+          DB_HOST: localhost
+          DB_USERNAME: postgres
+          DB_PASSWORD: password
         run: bin/rails test:system
 
       - name: Keep screenshots from failed browser tests
@@ -90,6 +113,18 @@ jobs:
 
   test:
     runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 1s
+          --health-timeout 5s
+          --health-retries 30
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -100,7 +135,18 @@ jobs:
           ruby-version: 3.3.5
           bundler-cache: true
 
+      - name: Create the test database
+        env:
+          RAILS_ENV: test
+          DB_HOST: localhost
+          DB_USERNAME: postgres
+          DB_PASSWORD: password
+        run: bin/rails db:create db:schema:load
+
       - name: Run tests
         env:
           RAILS_ENV: test
+          DB_HOST: localhost
+          DB_USERNAME: postgres
+          DB_PASSWORD: password
         run: bin/rails test

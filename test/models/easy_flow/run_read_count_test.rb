@@ -82,5 +82,16 @@ module EasyFlow
       assert steps.state.key?("s1")
       assert_not steps.state.key?("s1@2")
     end
+
+    test "a visit recorded on a stored run after its stored keys were read is reported as recorded" do
+      run = Run.find(Run.start(stored_flow).id)
+      run.record("s1", { "answer" => "x" })
+      assert run.recorded_key?("s1")
+
+      run.record("s2", { "answer" => "x" })
+      run.record("done", { "answer" => "x" })
+
+      assert run.recorded_key?("s2")
+    end
   end
 end

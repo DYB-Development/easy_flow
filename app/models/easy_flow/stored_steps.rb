@@ -33,7 +33,6 @@ module EasyFlow
       @run = run
       @summary = summary || {}
       @values = {}
-      @known = {}
     end
 
     def state
@@ -74,7 +73,7 @@ module EasyFlow
       return true if key == last_key
       return false unless entry(key.split("@").first)
 
-      @known.fetch(key) { @known[key] = !beyond_latest?(key) && @run.step_records.exists?(key: key) }
+      !beyond_latest?(key) && stored_keys.include?(key)
     end
 
     def value_at(key)
@@ -95,6 +94,10 @@ module EasyFlow
     end
 
     private
+
+    def stored_keys
+      @stored_keys ||= keys.to_set
+    end
 
     def entry(step_id)
       @summary.dig("steps", step_id.to_s)

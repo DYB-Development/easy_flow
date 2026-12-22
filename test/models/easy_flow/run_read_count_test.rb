@@ -31,5 +31,19 @@ module EasyFlow
 
       assert_operator reads, :<=, 6
     end
+
+    test "checking whether each visit of a stored run is recorded uses one read of the run's stored keys" do
+      run = Run.find(Run.start(stored_flow).id)
+      run.record("s1", { "answer" => "x" })
+      run.record("s2", { "answer" => "x" })
+      run.record("done", { "answer" => "x" })
+      run = Run.find(run.id)
+      steps = StoredSteps.new(run, run.step_summary)
+      keys = run.step_records.order(:position).pluck(:key)
+
+      reads = reads_during { keys.each { |key| steps.state.key?(key) } }
+
+      assert_operator reads, :<=, 1
+    end
   end
 end

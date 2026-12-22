@@ -18,5 +18,19 @@ module EasyFlow
 
       assert_not StepRecord.where(run_id: run.id, key: "s1").exists?
     end
+
+    test "recording a visit on a run that keeps its steps, when it fails after the visit's row is written, leaves the run's next step unchanged and not counting that visit" do
+      run = Run.find(Run.start(stored_flow).id)
+      before = run.next_step_key
+      run.define_singleton_method(:update_columns) do |attributes|
+        raise ActiveRecord::StatementInvalid, "write failed" if attributes.key?(:next_step_key)
+
+        super(attributes)
+      end
+
+      assert_raises(ActiveRecord::StatementInvalid) { run.record("s1", { "answer" => "x" }) }
+
+      assert_equal before, Run.find(run.id).next_step_key
+    end
   end
 end

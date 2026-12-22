@@ -156,6 +156,12 @@ module EasyFlow
       assert_equal [ "b@2", "x" ], run.latest_visit("b")
     end
 
+    test "asking a stored run with 100 recorded visits for its visit keys returns every key in recorded order" do
+      run = Run.find(looping_run(100).id)
+
+      assert_equal (0...100).map { |index| looping_key(index) }, run.visit_keys
+    end
+
     class Pantry
       def reads
         %w[stock]

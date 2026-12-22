@@ -241,6 +241,38 @@ module EasyFlow
                    Inputs.values_of(reading, run.state.transform_keys(&:to_s), run: run))
     end
 
+    test "advancing a run past a box over 3 items hands a data step after the box that names the box's items output the 3 items' values in order" do
+      shelf = Class.new do
+        attr_reader :given
+
+        def reads = %w[stock]
+        def writes = []
+
+        def carry_out(_name, values)
+          @given = values
+          {}
+        end
+      end.new
+      EasyFlow.data_source = shelf
+      kinds = { "ask" => "question" }
+      document = drawing.merge("slug" => "per-item-data",
+                               "nodes" => drawing["nodes"].map do |node|
+                                 next node.merge("type" => "read_data", "data" => "stock", "inputs" => [ { "name" => "items", "step" => "variants", "output" => "items" } ]) if node["id"] == "after"
+
+                                 node.merge("type" => kinds.fetch(node["type"], node["type"]))
+                               end)
+      flow = Definition.create!(host: "dummy", slug: "per-item-data", persists: :each_step)
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: document))
+      run = Run.start(flow)
+      [ [ "outline", outlined["outline"] ], [ "write@item1", "first-copy" ], [ "write@item2", "second-copy" ], [ "write@item3", "third-copy" ] ].each { |key, value| run.record(key, value) }
+
+      Run.find(run.id).advance
+
+      assert_equal({ "items" => [ { "write" => "first-copy" }, { "write" => "second-copy" }, { "write" => "third-copy" } ] }, shelf.given)
+    ensure
+      EasyFlow.data_source = nil
+    end
+
     test "after the last held step's visit for the last item of the box's second pass, the run holds the second pass's items under the box's second visit" do
       document = looping.merge("slug" => "per-item-twice", "nodes" => looping["nodes"].map { |node| node["type"] == "ask" || node["type"] == "reported" ? node.merge("type" => "question") : node })
       flow = Definition.create!(host: "dummy", slug: "per-item-twice", persists: :each_step)

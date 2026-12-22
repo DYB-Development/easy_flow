@@ -44,6 +44,10 @@ module EasyFlow
       keeps_answers? ? visit_summary.key?(step_id.to_s) : stored_visits.key?(step_id.to_s)
     end
 
+    def value_at(key)
+      visit_at(key.to_s)&.fetch("value")
+    end
+
     def store_visits(stored)
       transaction do
         update_columns(steps_kept: true, recorded: nil, step_summary: {})

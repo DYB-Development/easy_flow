@@ -68,11 +68,11 @@ module EasyFlow
     end
 
     def recorded
-      visit_summary.recorded.dup
+      with_ended_box(visit_summary.recorded.dup)
     end
 
     def state
-      visit_summary.state
+      with_ended_box(visit_summary.state.dup, named_by: :to_s)
     end
 
     def run_count(step_id)
@@ -223,6 +223,13 @@ module EasyFlow
     def visit_of(outputs, completed_at, visit_run_count, ahead)
       { "value" => outputs, "completed_at" => completed_at&.utc&.iso8601, "run_count" => visit_run_count, "ahead" => (true if ahead) }
         .reject { |name, value| name != "value" && value.nil? }
+    end
+
+    def with_ended_box(visits, named_by: :to_sym)
+      box = digest.box_ended_after_last(visit_summary) if keeps_answers?
+      return visits if box.nil? || visits.key?(box.id.public_send(named_by))
+
+      visits.merge(box.id.public_send(named_by) => digest.items_ended(box.id, visits.transform_keys(&:to_s)))
     end
 
     def keep_answers

@@ -37,7 +37,7 @@ module EasyFlow
     def stored_visits
       return read_attribute(:recorded).to_h unless keeps_answers?
 
-      @stored_visits ||= step_records.order(:position).pluck(*VISIT_COLUMNS).to_h { |key, *columns| [ key, visit_of(*columns) ] }
+      @stored_visits ||= sqlite? ? visits_in_one_query : step_records.order(:position).pluck(*VISIT_COLUMNS).to_h { |key, *columns| [ key, visit_of(*columns) ] }
     end
 
     def recorded_key?(step_id)
@@ -240,6 +240,19 @@ module EasyFlow
       @replayed_visits = nil
       @visit_summary = nil
       remove_instance_variable(:@held_step_after_last) if defined?(@held_step_after_last)
+    end
+
+    def sqlite?
+      self.class.connection.adapter_name == "SQLite"
+    end
+
+    def visits_in_one_query
+      sql = <<~SQL.squish
+        SELECT json_group_object(key, json_patch(json_object('value', json(outputs)),
+          json_object('completed_at', strftime('%Y-%m-%dT%H:%M:%SZ', completed_at), 'run_count', visit_run_count, 'ahead', CASE WHEN ahead THEN json('true') END)))
+        FROM (SELECT * FROM easy_flow_step_records WHERE run_id = #{id.to_i} ORDER BY position)
+      SQL
+      JSON.parse(self.class.connection.select_value(sql) || "{}")
     end
 
     def visit_of(outputs, completed_at, visit_run_count, ahead)

@@ -229,6 +229,18 @@ module EasyFlow
                    Run.find(run.id).recorded[:variants]["items"]
     end
 
+    test "a step after a box over 3 items, each with a recorded held-step value, that names the box's items output as an input is given the 3 items' values in order" do
+      run = stored_run
+      run.record("write@item1", "first-copy")
+      run.record("write@item2", "second-copy")
+      run.record("write@item3", "third-copy")
+      run = Run.find(run.id)
+      reading = Node.new(id: "after", type: "question", config: { "inputs" => [ { "name" => "items", "step" => "variants", "output" => "items" } ] })
+
+      assert_equal({ "items" => [ { "write" => "first-copy" }, { "write" => "second-copy" }, { "write" => "third-copy" } ] },
+                   Inputs.values_of(reading, run.state.transform_keys(&:to_s), run: run))
+    end
+
     test "after the last held step's visit for the last item of the box's second pass, the run holds the second pass's items under the box's second visit" do
       document = looping.merge("slug" => "per-item-twice", "nodes" => looping["nodes"].map { |node| node["type"] == "ask" || node["type"] == "reported" ? node.merge("type" => "question") : node })
       flow = Definition.create!(host: "dummy", slug: "per-item-twice", persists: :each_step)

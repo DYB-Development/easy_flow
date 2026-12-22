@@ -94,6 +94,8 @@ module EasyFlow
     end
 
     def recorded
+      return read_attribute(:recorded).transform_values { |visit| visit["value"] } if keeps_answers? && !ended_at_end? && read_attribute(:recorded).present?
+
       with_ended_box(visit_summary.recorded.dup)
     end
 
@@ -178,7 +180,11 @@ module EasyFlow
 
     def discard_last
       last = walked(recorded).keys.map(&:to_sym).last
-      store_visits(stored_visits.except(last.to_s)) if last
+      return unless last
+
+      was_ended = ended_at_end?
+      store_visits(stored_visits.except(last.to_s))
+      update_columns(recorded: stored_visits) if was_ended
     end
 
     def pinned_steps

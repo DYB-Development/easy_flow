@@ -263,7 +263,12 @@ module EasyFlow
 
       following = held_step_after_last || worked_out_next_step
       ready = digest.repeats_held_steps? && !held_step_after_last ? worked_out_ready_steps(replayed_state) : [ following ].compact
-      update_columns(next_step_key: following&.id, ready_step_keys: ready.map(&:id), **(following ? WAITING : ending))
+      update_columns(next_step_key: following&.id, ready_step_keys: ready.map(&:id), **(following ? WAITING : ended_with_record))
+    end
+
+    def ended_with_record
+      finished = ending
+      finished[:ended_at_end] ? finished.merge(recorded: stored_visits) : finished
     end
 
     def ending

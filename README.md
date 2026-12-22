@@ -105,6 +105,13 @@ run.last_visit
 # => ["write@item2", {"text" => "Hello again"}]
 ```
 
+`run.visit_keys` lists the run's visit keys without their values and loads no visit's outputs:
+
+```ruby
+run.visit_keys
+# => ["write", "write@item2"]
+```
+
 `run.recorded`, `run.completed_at`, `run.stored_visits` and `run.walked(...)` read every step record of the run. Use them where the whole run is needed, such as a completion page or a summary of every answer.
 
 The kept answers are worked out when a step is saved. A step type of the app's own whose `route` reads data outside the run keeps the answer worked out at that save, and a change to that data is not seen until the run's next save.

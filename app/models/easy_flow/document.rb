@@ -30,7 +30,8 @@ module EasyFlow
     end
 
     def node(id)
-      nodes.find { |node| node.id == id }
+      @nodes_by_id ||= nodes.reverse.index_by(&:id)
+      @nodes_by_id[id]
     end
 
     def edges_from(id)

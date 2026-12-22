@@ -6,13 +6,6 @@
 
 ### Changed
 
-- Recording a visit on a run that keeps its steps and asking for its next step makes the same number of database reads however many visits the run has. Each visit is checked against one read of the run's stored keys instead of a read of its own.
-- Looking up a flow's step by its id, or by a visit key such as `id@2`, takes the same time however many steps the flow has.
-
-## [0.63.4] - 2026-12-22
-
-### Changed
-
 - Recording a step visit on a stored run and asking for its next step make the same number of database reads whether the run holds 5 visits or 100, including when the last recorded step has no connection leaving it.
 - Looking up a flow's step by its id or by a visit key such as `id@2` no longer rebuilds the flow's steps on each lookup.
 

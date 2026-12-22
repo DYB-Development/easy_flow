@@ -209,6 +209,16 @@ module EasyFlow
       assert_equal [ "after", "after" ], [ Run.find(run.id).next_step.id, replayed ]
     end
 
+    test "after the last held step's visit for the last item, the run holds the box's result, items, passed and failed counts" do
+      run = stored_run
+      run.record("write@item1", "a")
+      run.record("write@item2", "b")
+      run.record("write@item3", "c")
+
+      assert_equal({ "result" => "passed", "items" => [ { "write" => "a" }, { "write" => "b" }, { "write" => "c" } ], "passed" => 3, "failed" => 0 },
+                   Run.find(run.id).recorded[:variants])
+    end
+
     test "after a visit to a step after the box, the run's next step is the one that replaying the whole run gives" do
       extended = drawing.merge("slug" => "per-item-beyond",
                                "nodes" => drawing["nodes"].map { |node| node["type"] == "ask" ? node.merge("type" => "question") : node } + [ { "id" => "finish", "type" => "question" } ],

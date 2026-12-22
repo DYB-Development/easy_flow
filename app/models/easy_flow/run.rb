@@ -72,7 +72,7 @@ module EasyFlow
     end
 
     def state
-      with_ended_box(visit_summary.state.dup)
+      with_ended_box(visit_summary.state.dup, named_by: :to_s)
     end
 
     def run_count(step_id)
@@ -225,11 +225,11 @@ module EasyFlow
         .reject { |name, value| name != "value" && value.nil? }
     end
 
-    def with_ended_box(visits)
+    def with_ended_box(visits, named_by: :to_sym)
       box = digest.box_ended_after_last(visit_summary) if keeps_answers?
-      return visits if box.nil? || visits.key?(box.id.to_sym)
+      return visits if box.nil? || visits.key?(box.id.public_send(named_by))
 
-      visits.merge(box.id.to_sym => digest.items_ended(box.id, visits.transform_keys(&:to_s)))
+      visits.merge(box.id.public_send(named_by) => digest.items_ended(box.id, visits.transform_keys(&:to_s)))
     end
 
     def keep_answers

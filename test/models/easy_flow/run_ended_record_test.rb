@@ -33,5 +33,21 @@ module EasyFlow
 
       assert_equal({ "s1" => { "answer" => "one" } }, Run.find(run.id).recorded.transform_values { |visit| visit.is_a?(Hash) && visit.key?("value") ? visit["value"] : visit })
     end
+
+    test "an ended run moved onto another version gives the visits as they are after the move when its whole record is read" do
+      steps = ->(ids) { ids.map { |id| { "id" => id, "type" => "question", "text" => id, "options" => [ "x" ] } } + [ { "id" => "done", "type" => "terminal", "output" => "answered" } ] }
+      joined = ->(ids) { (ids + [ "done" ]).each_cons(2).map { |from, to| { "from" => from, "to" => to } } }
+      flow = Definition.create!(host: "dummy", slug: "ended-move")
+      flow.publish_version(flow.definition_versions.create!(number: 1, definition: flowing({ "slug" => "ended-move", "entry" => "a", "nodes" => steps.call(%w[a c]), "edges" => joined.call(%w[a c]) })))
+      run = Run.start(flow)
+      run.record("a", "x")
+      run.record("c", "x")
+      newer = flow.definition_versions.create!(number: 2, definition: flowing({ "slug" => "ended-move", "entry" => "a", "nodes" => steps.call(%w[a b c]), "edges" => joined.call(%w[a b c]) }))
+      flow.publish_version(newer)
+
+      run.move_to(newer)
+
+      assert_equal({ a: "x", c: "x" }, Run.find(run.id).recorded)
+    end
   end
 end

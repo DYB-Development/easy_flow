@@ -283,5 +283,13 @@ ensure
     ensure
       EasyFlow.registry.instance_variable_get(:@step_types).delete(:probe)
     end
+
+    test "asking a run for the latest visit of a step that was never visited returns nothing" do
+      run = Run.start(five_step_flow)
+      run.store_visits({ "s1" => { "value" => "x" } })
+      run = Run.find(run.id)
+
+      assert_nil run.latest_visit("s2")
+    end
   end
 end

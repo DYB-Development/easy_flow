@@ -59,6 +59,14 @@ module EasyFlow
       assert_equal reads_recording_after(5), reads_recording_after(100)
     end
 
+    test "recording a visit and asking for the next step on a stored run with 100 recorded visits gives the step that follows the recorded visit" do
+      run = Run.find(looping_run(100).id)
+
+      run.record(looping_key(100), "x")
+
+      assert_equal looping_key(101), run.next_step.id
+    end
+
     test "checking whether each visit of a stored run is recorded uses one read of the run's stored keys" do
       run = Run.find(Run.start(stored_flow).id)
       run.record("s1", { "answer" => "x" })

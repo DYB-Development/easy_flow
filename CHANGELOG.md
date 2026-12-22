@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-22
+
+### Added
+
+- `run.value_at(key)` returns the value recorded at one visit key, `run.latest_visit(step_id)` returns the key and value of a step's latest visit, `run.last_visit` returns the key and value of the last recorded visit, and `run.visit_keys` returns every visit key in recorded order without loading any visit's outputs. Each makes the same number of database reads however many visits the run has.
+
+### Fixed
+
+- `run.record` on a run that keeps its steps saves the visit's row, the run's step summary and its next step in one transaction, after locking the run's row. A failure partway saves none of them, and two visits of one run recorded at the same moment each get their own position and are both counted in the summary.
+
 ## [0.63.4] - 2026-12-22
 
 ### Changed
